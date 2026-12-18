@@ -1,0 +1,6 @@
+# Windows / editors
+Thumbs.db
+desktop.ini
+.vscode/
+.claude/
+*.log

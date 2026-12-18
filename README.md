@@ -1,0 +1,111 @@
+# windows_tools
+
+Small tweaks for a Windows laptop that more than one project can use. Needs Windows PowerShell 5.1 or
+PowerShell 7.
+
+| Script | What |
+|---|---|
+| `Toggle-RgbWebcam.cmd` | Double-click: RGB webcam off / on |
+| `Toggle-PcAwake.cmd` (`.ps1`) | Double-click: laptop stays awake with the lid closed or idle / normal sleep |
+| `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
+| `Set-PcAwake.ps1` | The sleep tool, with holds |
+| `Invoke-SessionHolds.ps1` | What projects call: both holds for one process, at its start and end |
+| `lib\Holders.ps1` | Shared by the two tools |
+
+## Use from a project
+
+Clone this repo next to the projects (`<scripts root>\windows_tools`), or point
+`$env:WINDOWS_TOOLS_REPO` at it.
+
+```powershell
+& <windows_tools>\Invoke-SessionHolds.ps1 -Hold -HolderPid $PID -HolderName my-tool
+& <windows_tools>\Invoke-SessionHolds.ps1 -Release -HolderPid $PID
+```
+
+It prints one `PC sleep:` and one `RGB webcam:` line, never throws and never exits.
+`-SkipRgbWebcam <reason>` / `-SkipPcAwake <reason>` leave one of them alone; `-Release -HolderPid 0`
+drops only holders whose process has ended. Holds are counted per process, so several sessions can
+overlap: each setting comes back when the last one ends.
+
+| Project | Hook | Turn off |
+|---|---|---|
+| [3d_playlist_local](https://github.com/dsouzaankit/3d_playlist_local), [global_rand_3d_playlist](https://github.com/dsouzaankit/global_rand_3d_playlist) | `individual_transcode\Invoke-PlaylistPcHolds.ps1` (same file in both): workflow start, quit cleanup, and End session / natural end for killed windows | `rgbWebcamOff` / `pcAwake`: `false` in `quest\playlist-quest.json`, or `$env:PLAYLIST_RGB_WEBCAM` / `$env:PLAYLIST_PC_AWAKE` = `'0'` |
+| [ios_3d_loop_segments](https://github.com/dsouzaankit/ios_3d_loop_segments) PC companion | `windows\lib\WindowsToolsPath.ps1`: companion start, quit, and the console-X watchdog | `-KeepRgbWebcam` / `-AllowPcSleep` |
+
+## Set-RgbWebcam.ps1
+
+Turns the laptop's RGB webcam off (or back on), so Windows Hello face unlock uses the IR webcam on
+its own and works in low light. The IR camera is never touched, and the script refuses to disable
+anything when it can't see an IR camera.
+
+**By hand: double-click `Toggle-RgbWebcam.cmd`.** It turns the RGB webcam off if it is on, or on if it
+is off, shows the cameras and waits for Enter. Turning it on also cancels a pending turn-on from
+the companion or a workflow (see Holds); their next start turns it off again.
+
+```powershell
+.\Set-RgbWebcam.ps1 -Register    # once: one UAC prompt, adds two elevated Task Scheduler tasks
+.\Set-RgbWebcam.ps1              # RGB webcam off
+.\Set-RgbWebcam.ps1 -Enable      # RGB webcam on
+.\Set-RgbWebcam.ps1 -Toggle      # off if on, on if off (what Toggle-RgbWebcam.cmd runs)
+.\Set-RgbWebcam.ps1 -Status      # cameras + whether the tasks are registered
+.\Set-RgbWebcam.ps1 -Unregister  # remove the tasks
+```
+
+`-Register` adds `\WindowsTools\RgbWebcamOff` and `\WindowsTools\RgbWebcamOn`. They run a fixed
+command (stored in the task, not this file) with highest privileges, so later non-admin runs switch
+the camera without a UAC prompt. Without them, a non-admin run asks for UAC (`-NoPrompt`: warn and
+stop instead).
+
+### Holds (several tools at once)
+
+```powershell
+& .\Set-RgbWebcam.ps1 -Hold -HolderPid $PID -HolderName my-tool -NoPrompt -PassThru -Quiet
+& .\Set-RgbWebcam.ps1 -Release -HolderPid $PID -NoPrompt -PassThru -Quiet
+```
+
+A hold records the process and turns the RGB webcam off; a release drops it (plus any holder whose
+process has ended). The webcam comes back on only when no holder is left, and only if a hold turned
+it off, so a webcam you turned off yourself stays off.
+
+The last release does not turn it on at once: it comes back on 30 minutes later (`-DelayMinutes`,
+0 = at once), so face unlock still works in the dark right after a session ends. A hidden waiter
+process (`-EnableWhenDue`, started by the release) does it through the `RgbWebcamOn` task; a new
+hold before then cancels it, and a later release keeps the earlier time. After a reboot or
+sign-out the next release starts a new waiter (turning it on at once if the time has passed);
+`-Enable` or `-Toggle` (`Toggle-RgbWebcam.cmd`) turns it on now. Every message that leaves the
+webcam off (hold, still held, back on at ...) ends with "Turn it on now: double-click
+...\Toggle-RgbWebcam.cmd", so the companion's and the workflows' console lines say how. `-Status` lists the holders and the pending time. State:
+`%TEMP%\windows-tools-rgb-webcam-holds.json`; waiter log: `%TEMP%\windows-tools-rgb-webcam.log`.
+
+Never throws (Disable / Enable / Hold / Release): no webcam ends with "nothing to do"; no IR webcam,
+tasks not registered, UAC declined or a failed task ends with a warning (`-PassThru`: `Ok = $false`).
+
+## Set-PcAwake.ps1
+
+Keeps the laptop from sleeping on lid close or when idle, on battery or plugged in, while a holder
+process runs. No admin rights, no setup.
+
+**By hand: double-click `Toggle-PcAwake.cmd`** (or right-click `Toggle-PcAwake.ps1` > Run with
+PowerShell). Nothing else has to be running. The first click keeps the laptop awake until you click
+again or the PC restarts; the second puts your sleep settings back, unless a workflow or the
+companion still holds them (then they go back when that ends). It shows the result and waits for Enter.
+
+```powershell
+.\Set-PcAwake.ps1            # current values, holders, what goes back
+.\Set-PcAwake.ps1 -Toggle    # on / off by hand (what Toggle-PcAwake runs)
+.\Set-PcAwake.ps1 -Restore   # drop every holder and put the values back now
+& .\Set-PcAwake.ps1 -Hold -HolderPid $PID -HolderName my-tool -PassThru -Quiet
+& .\Set-PcAwake.ps1 -Release -HolderPid $PID -PassThru -Quiet
+```
+
+A hold saves the active power plan's values, then sets lid close = Do nothing and sleep after =
+Never. They go back as soon as no holder is left:
+
+- released: at once;
+- holder killed or crashed: within about 5 s, by a hidden watcher process (`-Watch`);
+- PC restarted during a hold: at the next sign-in (a `RunOnce` entry that runs
+  `%TEMP%\windows-tools-pc-awake-restore.cmd`).
+
+A value you change during a hold is kept. The display may still turn off; Start > Sleep, the power
+button and the critical battery action work as usual. State: `%TEMP%\windows-tools-pc-awake.json`;
+log: `%TEMP%\windows-tools-pc-awake.log`.
