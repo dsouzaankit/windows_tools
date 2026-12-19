@@ -9,8 +9,9 @@ PowerShell 7.
 | `Toggle-PcAwake.cmd` (`.ps1`) | Double-click: laptop stays awake with the lid closed or idle / normal sleep |
 | `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
 | `Set-PcAwake.ps1` | The sleep tool, with holds |
-| `Invoke-SessionHolds.ps1` | What projects call: both holds for one process, at its start and end |
-| `lib\Holders.ps1` | Shared by the two tools |
+| `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
+| `Invoke-SessionHolds.ps1` | What projects call: all holds for one process, at its start and end |
+| `lib\Holders.ps1` | Shared by the three tools |
 
 ## Use from a project
 
@@ -22,8 +23,8 @@ Clone this repo next to the projects (`<scripts root>\windows_tools`), or point
 & <windows_tools>\Invoke-SessionHolds.ps1 -Release -HolderPid $PID
 ```
 
-It prints one `PC sleep:` and one `RGB webcam:` line, never throws and never exits.
-`-SkipRgbWebcam <reason>` / `-SkipPcAwake <reason>` leave one of them alone; `-Release -HolderPid 0`
+It prints one `PC sleep:`, one `iPhone hotspot:` and one `RGB webcam:` line, never throws and never exits.
+`-SkipRgbWebcam <reason>` / `-SkipPcAwake <reason>` leave one of those two alone; `-Release -HolderPid 0`
 drops only holders whose process has ended. Holds are counted per process, so several sessions can
 overlap: each setting comes back when the last one ends.
 
@@ -109,3 +110,43 @@ Never. They go back as soon as no holder is left:
 A value you change during a hold is kept. The display may still turn off; Start > Sleep, the power
 button and the critical battery action work as usual. State: `%TEMP%\windows-tools-pc-awake.json`;
 log: `%TEMP%\windows-tools-pc-awake.log`.
+
+## Set-HotspotHold.ps1
+
+An iPhone automation turns Personal Hotspot off when the cable comes out. While a holder process runs
+and this PC's Wi-Fi is on that hotspot, this script tells the automation not to, through one small file
+in the iCloud Drive folder of the Shortcuts app:
+`%USERPROFILE%\iCloudDrive\iCloud~is~workflow~my~workflows\hotspot_hold.txt`
+(`$env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE` = another file).
+
+| Content | Meaning |
+|---|---|
+| `0` | No hold: turn Hotspot off on unplug, as usual |
+| `202612192340` | Leave Hotspot on until then (`yyyyMMddHHmm`, local time) |
+
+A hidden watcher (`-Watch`, started by the hold) checks every 5 s:
+
+- Wi-Fi on the hotspot (`172.20.10.x`), also when it joins long after the hold: the time is kept 40 to
+  60 minutes ahead.
+- Last holder released, crashed or closed: `0`. Off the hotspot for 60 s: `0`.
+- PC dead or iCloud not syncing: the time passes by itself, within an hour.
+
+The USB tether alone does not count, since it ends with the cable. The file only answers the moment of
+unplugging: when the last session ends with the phone already unplugged, nothing turns Hotspot off.
+State and log: `%TEMP%\windows-tools-hotspot-hold.json` / `.log`. `.\Set-HotspotHold.ps1` shows the status.
+
+### On the iPhone (once)
+
+New shortcut `Hotspot Off Unless Held`:
+
+1. **Get File from Folder**: folder **Shortcuts**, path `hotspot_hold.txt`, **Error If Not Found** off.
+2. **Get Text from Input**: the *File*.
+3. **Get Numbers from Input**: the *Text*. Rename the result `Hold Until`.
+4. **Format Date**: *Current Date*, format **Custom**, `yyyyMMddHHmm`.
+5. **Get Numbers from Input**: the *Formatted Date*. Rename the result `Now`.
+6. **If** `Hold Until` **is greater than** `Now`: leave this part empty. **Otherwise**: **Run Shortcut**
+   `Hotspot Off` (or **Set Personal Hotspot** Off).
+
+Run it once by hand and choose **Always Allow**. Then make the **Charger** > **Is Disconnected**
+automation run this shortcut instead of `Hotspot Off`. Keep `Hotspot Off` itself unchanged: the Loop
+Segments companion runs it to turn Hotspot off on purpose.

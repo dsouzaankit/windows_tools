@@ -1,12 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  One call for a session (workflow, companion) at its start and end: RGB webcam off and PC awake
-  while it runs.
+  One call for a session (workflow, companion) at its start and end: RGB webcam off, PC awake and
+  the iPhone's hotspot left on when unplugged, while it runs.
 
 .DESCRIPTION
-  Holds or releases both Set-RgbWebcam.ps1 and Set-PcAwake.ps1 for one process and prints one line for
-  each. Callers: 3d_playlist_local, global_rand_3d_playlist and the Loop Segments PC companion.
+  Holds or releases Set-PcAwake.ps1, Set-HotspotHold.ps1 and Set-RgbWebcam.ps1 for one process and
+  prints one line for each. Callers: 3d_playlist_local, global_rand_3d_playlist and the Loop Segments PC companion.
   Never throws and never calls exit; any problem is one yellow line. Run it in-process (5.1 or 7).
 
 .PARAMETER HolderPid
@@ -39,9 +39,10 @@ param(
 $common = @{ HolderPid = $HolderPid; PassThru = $true; Quiet = $true }
 if ($Hold) { $common.Hold = $true; $common.HolderName = $HolderName } else { $common.Release = $true }
 
-# PC awake first: it is quick, while switching the webcam takes a few seconds.
+# Webcam last: switching it takes a few seconds, the others are quick.
 foreach ($t in @(
         @{ label = 'PC sleep'; script = 'Set-PcAwake.ps1'; skip = $SkipPcAwake; extra = @{} }
+        @{ label = 'iPhone hotspot'; script = 'Set-HotspotHold.ps1'; skip = ''; extra = @{} }
         @{ label = 'RGB webcam'; script = 'Set-RgbWebcam.ps1'; skip = $SkipRgbWebcam; extra = @{ NoPrompt = $true } }
     )) {
     $line = "$Prefix$($t.label):"
