@@ -39,10 +39,11 @@ param(
 $common = @{ HolderPid = $HolderPid; PassThru = $true; Quiet = $true }
 if ($Hold) { $common.Hold = $true; $common.HolderName = $HolderName } else { $common.Release = $true }
 
-# Webcam last: switching it takes a few seconds, the others are quick.
+# Hotspot first: its file still has to reach the phone through iCloud. Webcam last: switching it takes a
+# few seconds, the others are quick.
 foreach ($t in @(
-        @{ label = 'PC sleep'; script = 'Set-PcAwake.ps1'; skip = $SkipPcAwake; extra = @{} }
         @{ label = 'iPhone hotspot'; script = 'Set-HotspotHold.ps1'; skip = ''; extra = @{} }
+        @{ label = 'PC sleep'; script = 'Set-PcAwake.ps1'; skip = $SkipPcAwake; extra = @{} }
         @{ label = 'RGB webcam'; script = 'Set-RgbWebcam.ps1'; skip = $SkipRgbWebcam; extra = @{ NoPrompt = $true } }
     )) {
     $line = "$Prefix$($t.label):"

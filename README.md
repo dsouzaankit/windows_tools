@@ -7,6 +7,7 @@ PowerShell 7.
 |---|---|
 | `Toggle-RgbWebcam.cmd` | Double-click: RGB webcam off / on |
 | `Toggle-PcAwake.cmd` (`.ps1`) | Double-click: laptop stays awake with the lid closed or idle / normal sleep |
+| `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged / normal |
 | `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
 | `Set-PcAwake.ps1` | The sleep tool, with holds |
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
@@ -124,11 +125,19 @@ in the iCloud Drive folder of the Shortcuts app:
 | `0` | No hold: turn Hotspot off on unplug, as usual |
 | `202612192340` | Leave Hotspot on until then (`yyyyMMddHHmm`, local time) |
 
-A hidden watcher (`-Watch`, started by the hold) checks every 5 s:
+**By hand: double-click `Toggle-HotspotHold.cmd`** (or right-click `Toggle-HotspotHold.ps1` > Run with
+PowerShell). Nothing else has to be running, and the PC need not be on the hotspot. The first click
+holds until you click again, sign out or restart the PC; the second ends it, unless a workflow or the
+companion still holds it. It shows the result and waits for Enter. If the PC sleeps, the hold runs out
+within the hour and comes back when it wakes; `Toggle-PcAwake.cmd` keeps it awake.
+
+For workflows and the companion, a hidden watcher (`-Watch`, started by the hold) checks every 5 s:
 
 - Wi-Fi on the hotspot (`172.20.10.x`), also when it joins long after the hold: the time is kept 40 to
   60 minutes ahead.
 - Last holder released, crashed or closed: `0`. Off the hotspot for 60 s: `0`.
+- A session that ends releases its hold as the first step of its cleanup, so iCloud has the rest of the
+  cleanup to bring the `0` to the phone. Unplugged before it arrives, the phone still leaves Hotspot on.
 - PC dead or iCloud not syncing: the time passes by itself, within an hour.
 
 The USB tether alone does not count, since it ends with the cable. The file only answers the moment of
@@ -137,16 +146,31 @@ State and log: `%TEMP%\windows-tools-hotspot-hold.json` / `.log`. `.\Set-Hotspot
 
 ### On the iPhone (once)
 
-New shortcut `Hotspot Off Unless Held`:
+Open the iCloud link for `Hotspot Off Unless Held` in
+[env_setup/ios_3d_loop_segments](https://github.com/dsouzaankit/ios_env_setup/blob/main/ios_3d_loop_segments/README.md)
+and tap **Add Shortcut**. Or build it by hand, as a new shortcut named `Hotspot Off Unless Held`:
 
 1. **Get File from Folder**: folder **Shortcuts**, path `hotspot_hold.txt`, **Error If Not Found** off.
 2. **Get Text from Input**: the *File*.
 3. **Get Numbers from Input**: the *Text*. Rename the result `Hold Until`.
-4. **Format Date**: *Current Date*, format **Custom**, `yyyyMMddHHmm`.
+4. **Format Date**: *Current Date* (pick it: with the date left empty, `Now` is empty and Hotspot stays
+   on), format **Custom**, `yyyyMMddHHmm`.
 5. **Get Numbers from Input**: the *Formatted Date*. Rename the result `Now`.
-6. **If** `Hold Until` **is greater than** `Now`: leave this part empty. **Otherwise**: **Run Shortcut**
-   `Hotspot Off` (or **Set Personal Hotspot** Off).
+6. **If** `Hold Until` **is greater than** `Now`: leave this part empty. **Otherwise**:
+   **Set Personal Hotspot** Off.
 
 Run it once by hand and choose **Always Allow**. Then make the **Charger** > **Is Disconnected**
-automation run this shortcut instead of `Hotspot Off`. Keep `Hotspot Off` itself unchanged: the Loop
-Segments companion runs it to turn Hotspot off on purpose.
+automation run this shortcut. Keep the name exactly: the Loop Segments PC scripts run it by name too
+(`Enable-IphoneTetheringViaUsb.ps1 -Off`, companion `-TetherOffOnQuit`). The older plain `Hotspot Off`
+shortcut is no longer needed.
+
+### If the shortcut does the wrong thing
+
+1. **What the PC wrote, and when:** `%TEMP%\windows-tools-hotspot-hold.log`.
+2. **What the phone has:** open `hotspot_hold.txt` in Files > iCloud Drive > Shortcuts. An older value means
+   iCloud has not brought the new one yet.
+3. **Test both ways**, with no hold running on the PC: `0` turns Hotspot off, a time later today leaves it
+   on. Then put `0` back.
+
+Debugging the shortcut itself (show its variables, common causes, read a shared link on the PC):
+[env_setup/ios_shortcuts](https://github.com/dsouzaankit/ios_env_setup/blob/main/ios_shortcuts/README.md).

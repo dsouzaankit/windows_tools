@@ -18,12 +18,26 @@
   when the last holder ends (also a crash or closed window), or after 60 s off the hotspot. If the PC
   dies or iCloud stops syncing, the time simply passes.
 
-  Only the Wi-Fi counts, not the USB tether: the tether ends with the cable anyway.
+  By hand (-Toggle) the time is kept ahead whether or not the Wi-Fi is on the hotspot.
+
+  For the other holders only the Wi-Fi counts, not the USB tether: the tether ends with the cable anyway.
+
+  The phone reads its own iCloud copy, which lags behind this file. So a session that is ending releases
+  its hold as the first step of its cleanup, not the last (Invoke-SessionHolds.ps1 -Release later is a no-op here).
 
   Hold / Release never throw and never call exit (safe in-process, 5.1 or 7).
   File: %USERPROFILE%\iCloudDrive\iCloud~is~workflow~my~workflows\hotspot_hold.txt, or
   $env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE. State: %TEMP%\windows-tools-hotspot-hold.json;
   log: %TEMP%\windows-tools-hotspot-hold.log.
+
+.PARAMETER AllSessions
+  With -Release: drop the hold of every workflow and companion, for a "stop everything" that is about to
+  end them all. A hold made with -Toggle stays.
+
+.PARAMETER Toggle
+  By hand, with nothing else running: hold until toggled again (or sign-out / restart). It is a hold of
+  its own, so a workflow or companion ending does not end it, and toggling it off leaves theirs in
+  place. Toggle-HotspotHold.cmd / .ps1 next to this script run it and wait for Enter.
 
 .PARAMETER Status
   Show the file, the holders and whether the Wi-Fi is on the hotspot (the default).
@@ -37,11 +51,13 @@ param(
     [Parameter(ParameterSetName = 'Status')][switch]$Status,
     [Parameter(ParameterSetName = 'Hold', Mandatory)][switch]$Hold,
     [Parameter(ParameterSetName = 'Release', Mandatory)][switch]$Release,
+    [Parameter(ParameterSetName = 'Toggle', Mandatory)][switch]$Toggle,
     [Parameter(ParameterSetName = 'Watch', Mandatory)][switch]$Watch,
     # Hold: default this process. Release: 0 = only ended holders.
     [Parameter(ParameterSetName = 'Hold')]
     [Parameter(ParameterSetName = 'Release')][int]$HolderPid = 0,
     [Parameter(ParameterSetName = 'Hold')][string]$HolderName = '',
+    [Parameter(ParameterSetName = 'Release')][switch]$AllSessions,
     [switch]$PassThru,
     [switch]$Quiet
 )
@@ -56,6 +72,7 @@ $LeaseMinutes = 60      # how far ahead the time is set
 $RenewMinutes = 40      # set again once less than this is left (few iCloud uploads)
 $OffGraceSeconds = 60   # a short Wi-Fi drop does not end the hold
 $Stamp = 'yyyyMMddHHmm'
+$ManualName = 'toggled by hand'
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
 
@@ -73,6 +90,14 @@ function Get-HotspotWifiAddress {
         }
     }
     ''
+}
+
+# The -Toggle hold is tied to sihost.exe, which runs from sign-in to sign-out: after a restart it counts
+# as ended, like any other holder.
+function New-ManualHolder {
+    $me = (Get-Process -Id $PID).SessionId
+    $p = Get-Process -Name sihost -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $me } | Select-Object -First 1
+    if ($p) { New-Holder -HolderPid $p.Id -Name $ManualName }
 }
 
 function Read-Signal {
@@ -118,13 +143,13 @@ function Update-Signal {
     }
     $ip = Get-HotspotWifiAddress
     $now = Get-Date
-    if ($ip) {
-        $State.lastOnTicks = $now.ToUniversalTime().Ticks
+    if ($ip) { $State.lastOnTicks = $now.ToUniversalTime().Ticks }
+    if ($ip -or @($State.holders | Where-Object { $_.name -eq $ManualName }).Count) {
         $until = [datetime]::MinValue
         $ok = [datetime]::TryParseExact((Read-Signal), $Stamp, $Invariant, [Globalization.DateTimeStyles]::None, [ref]$until)
         # Also set again when it is too far ahead (the PC's clock or time zone changed).
         if (-not $ok -or $until -lt $now.AddMinutes($RenewMinutes) -or $until -gt $now.AddMinutes($LeaseMinutes + 1)) {
-            Write-Signal $now.AddMinutes($LeaseMinutes).ToString($Stamp, $Invariant) "Wi-Fi on the hotspot ($ip), held by $(Format-Holders $State.holders)"
+            Write-Signal $now.AddMinutes($LeaseMinutes).ToString($Stamp, $Invariant) "Wi-Fi $(if ($ip) { "on the hotspot ($ip)" } else { 'not on the hotspot' }), held by $(Format-Holders $State.holders)"
         }
     } elseif (($now.ToUniversalTime().Ticks - $State.lastOnTicks) -gt $OffGraceSeconds * [TimeSpan]::TicksPerSecond) {
         Write-Signal '0' 'Wi-Fi not on the hotspot'
@@ -182,20 +207,25 @@ if ($Watch) {
     return
 }
 
-if ($Hold -or $Release) {
+if ($Hold -or $Release -or $Toggle) {
     try {
         if (-not (Test-Path -LiteralPath (Split-Path -Parent $SignalFile) -PathType Container)) {
             return (Complete $true "no iCloud Shortcuts folder ($(Split-Path -Parent $SignalFile)) - nothing to signal.")
         }
         Invoke-Locked {
             $st = Read-State
-            $st.holders = @($st.holders | Where-Object { -not ($HolderPid -and [int]$_.pid -eq $HolderPid) })
-            if ($Release) {
+            $turnOn = $Hold -or ($Toggle -and -not @($st.holders | Where-Object { $_.name -eq $ManualName -and (Test-HolderAlive $_) }).Count)
+            $st.holders = @($st.holders | Where-Object {
+                    -not ($HolderPid -and [int]$_.pid -eq $HolderPid) -and -not ($Toggle -and $_.name -eq $ManualName) -and
+                    -not ($AllSessions -and $_.name -ne $ManualName)
+                })
+            if (-not $turnOn) {
                 [void](Update-Signal $st)
                 if ($st.holders.Count) { return (Complete $true "still held for $(Format-Holders $st.holders).") }
                 return (Complete $true 'no hold: the phone turns Hotspot off when unplugged.')
             }
-            $holder = New-Holder -HolderPid $HolderPid -Name $HolderName
+            $holder = if ($Toggle) { New-ManualHolder } else { New-Holder -HolderPid $HolderPid -Name $HolderName }
+            if (-not $holder -and $Toggle) { return (Complete $false 'sihost.exe not found; no hold.') }
             if (-not $holder) { return (Complete $false "holder pid $HolderPid is not running; no hold.") }
             $st.holders = @($st.holders) + $holder
             # Saved before the first write, so the watcher has the holder even if iCloud's folder is busy now.
@@ -203,7 +233,8 @@ if ($Hold -or $Release) {
             # A second watcher sees the first one's mutex and ends.
             Start-HiddenScript -Path $PSCommandPath -Arguments '-Watch -Quiet'
             $ip = Update-Signal $st
-            Complete $true $(if ($ip) { "PC Wi-Fi is on it ($ip): stays on when the phone is unplugged, while this runs." }
+            Complete $true $(if ($Toggle) { 'stays on when the phone is unplugged, until you toggle it off, sign out or restart the PC.' }
+                elseif ($ip) { "PC Wi-Fi is on it ($ip): stays on when the phone is unplugged, while this runs." }
                 else { 'PC Wi-Fi is not on it; once it joins, the hotspot stays on when the phone is unplugged, while this runs.' })
         }
     } catch {
