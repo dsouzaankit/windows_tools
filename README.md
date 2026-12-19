@@ -109,6 +109,10 @@ Never. They go back as soon as no holder is left:
 - PC restarted during a hold: at the next sign-in (a `RunOnce` entry that runs
   `%TEMP%\windows-tools-pc-awake-restore.cmd`).
 
+Awake is not full speed: on battery with the lid closed, the laptop may run very slowly (2026-12-19: about a
+sixth of its speed, lid the likely cause), and this tool can't prevent that. For heavy work, plug it in or
+leave the lid open.
+
 A value you change during a hold is kept. The display may still turn off; Start > Sleep, the power
 button and the critical battery action work as usual. State: `%TEMP%\windows-tools-pc-awake.json`;
 log: `%TEMP%\windows-tools-pc-awake.log`.
