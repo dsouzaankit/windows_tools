@@ -76,7 +76,8 @@ hold before then cancels it, and a later release keeps the earlier time. After a
 sign-out the next release starts a new waiter (turning it on at once if the time has passed);
 `-Enable` or `-Toggle` (`Toggle-RgbWebcam.cmd`) turns it on now. Every message that leaves the
 webcam off (hold, still held, back on at ...) ends with "Turn it on now: double-click
-...\Toggle-RgbWebcam.cmd", so the companion's and the workflows' console lines say how. `-Status` lists the holders and the pending time. State:
+...\Toggle-RgbWebcam.cmd", so the companion's and the workflows' console lines say how. `-Status`
+lists the holders and the pending time. State:
 `%TEMP%\windows-tools-rgb-webcam-holds.json`; waiter log: `%TEMP%\windows-tools-rgb-webcam.log`.
 
 Never throws (Disable / Enable / Hold / Release): no webcam ends with "nothing to do"; no IR webcam,

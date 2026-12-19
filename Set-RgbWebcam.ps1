@@ -141,6 +141,8 @@ $HoldMutexName = 'Local\WindowsToolsRgbWebcamHolds'
 # Added to messages that leave the RGB webcam off, so whoever reads the line knows how to get it back.
 $OnHint = "Turn it on now: double-click $(Join-Path $PSScriptRoot 'Toggle-RgbWebcam.cmd')"
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
+# Passed on to the elevated run and the waiter.
+$IrArgs = @(if ($PSBoundParameters.ContainsKey('IrPattern')) { '-IrPattern', "`"$IrPattern`"" })
 
 # ---- Hold state: who wants the RGB webcam off, and whether a hold turned it off ----
 function Read-HoldState {
@@ -160,10 +162,7 @@ function Read-HoldState {
 function Write-HoldState {
     param($State)
     try {
-        $tmp = "$HoldFile.tmp"
-        [pscustomobject]@{ offByHolds = [bool]$State.offByHolds; enableAt = [long]$State.enableAt; holders = @($State.holders) } |
-            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $tmp -Encoding UTF8
-        Move-Item -LiteralPath $tmp -Destination $HoldFile -Force
+        Save-StateFile -Path $HoldFile -State ([pscustomobject]@{ offByHolds = [bool]$State.offByHolds; enableAt = [long]$State.enableAt; holders = @($State.holders) })
     } catch { Write-Warning "Could not save $HoldFile`: $($_.Exception.Message)" }
 }
 
@@ -174,17 +173,11 @@ function Format-EnableAt {
     '{0:HH:mm} (in {1} min)' -f $t, $min
 }
 
-function Write-RgbLog {
-    param([string] $Message)
-    try { Add-Content -LiteralPath $LogFile -Value ('{0:yyyy-MM-dd HH:mm:ss} [{1}] {2}' -f (Get-Date), $PID, $Message) -Encoding UTF8 } catch {}
-}
-
 # Hidden background process that turns the RGB webcam on when enableAt passes (one at a time).
 function Start-EnableWaiter {
-    $a = '-EnableWhenDue -Quiet'
-    if ($IrPattern -ne '\bIR\b|Infrared') { $a += " -IrPattern `"$IrPattern`"" }
+    $a = (@('-EnableWhenDue', '-Quiet') + $IrArgs) -join ' '
     try { Start-HiddenScript -Path $PSCommandPath -Arguments $a; return $true } catch {
-        Write-RgbLog "could not start the waiter: $($_.Exception.Message)"
+        Write-ToolLog "could not start the waiter: $($_.Exception.Message)"
         return $false
     }
 }
@@ -222,10 +215,7 @@ function Test-IsAdmin {
 function Invoke-SelfElevated {
     param([string[]] $ExtraArgs)
     $exe = (Get-Process -Id $PID).Path
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"") + $ExtraArgs
-    if ($IrPattern -ne '\bIR\b|Infrared') {
-        $argList += @('-IrPattern', "`"$IrPattern`"")
-    }
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"") + $ExtraArgs + $IrArgs
     Write-Host 'Asking for admin rights (UAC)...'
     $p = Start-Process -FilePath $exe -ArgumentList $argList -Verb RunAs -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Elevated run failed (exit $($p.ExitCode))." }
@@ -266,6 +256,13 @@ function Get-RgbTask {
     Get-ScheduledTask -TaskPath $TaskPath -TaskName $name -ErrorAction SilentlyContinue
 }
 
+function Show-Tasks {
+    foreach ($on in $false, $true) {
+        $t = Get-RgbTask -On $on
+        Write-Host ("Task {0}{1}: {2}" -f $TaskPath, $(if ($on) { $TaskOn } else { $TaskOff }), $(if ($t) { 'registered' } else { 'not registered' }))
+    }
+}
+
 function Invoke-RgbTask {
     param([bool] $On)
     $task = Get-RgbTask -On $On
@@ -288,10 +285,7 @@ function Invoke-RgbTask {
 # ---- Status / Register / Unregister ----
 if ($Status) {
     Show-Cameras
-    foreach ($on in $false, $true) {
-        $t = Get-RgbTask -On $on
-        Write-Host ("Task {0}{1}: {2}" -f $TaskPath, $(if ($on) { $TaskOn } else { $TaskOff }), $(if ($t) { 'registered' } else { 'not registered' }))
-    }
+    Show-Tasks
     $st = Read-HoldState
     $live = @($st.holders | Where-Object { Test-HolderAlive $_ })
     $dead = @($st.holders).Count - $live.Count
@@ -313,23 +307,18 @@ if ($Register -or $Unregister) {
         $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
-        $conhost = Join-Path $env:WINDIR 'System32\conhost.exe'
-        $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
         foreach ($on in $false, $true) {
             $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-CoreCommand -On $on)))
             # conhost --headless: no console window flash.
-            $action = New-ScheduledTaskAction -Execute $conhost `
-                -Argument "--headless `"$ps`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc"
+            $action = New-ScheduledTaskAction -Execute $ConhostExe `
+                -Argument "--headless `"$PowerShellExe`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc"
             $name = if ($on) { $TaskOn } else { $TaskOff }
-            $desc = "Turn the RGB webcam $(if ($on) { 'on' } else { 'off' }) (IR webcam stays on for Windows Hello). From P:\all_scripts\windows_tools\Set-RgbWebcam.ps1."
+            $desc = "Turn the RGB webcam $(if ($on) { 'on' } else { 'off' }) (IR webcam stays on for Windows Hello). From $PSCommandPath."
             Register-ScheduledTask -TaskPath $TaskPath -TaskName $name -Action $action -Principal $principal `
                 -Settings $settings -Description $desc -Force | Out-Null
         }
     }
-    foreach ($on in $false, $true) {
-        $t = Get-RgbTask -On $on
-        Write-Host ("Task {0}{1}: {2}" -f $TaskPath, $(if ($on) { $TaskOn } else { $TaskOff }), $(if ($t) { 'registered' } else { 'not registered' }))
-    }
+    Show-Tasks
     return
 }
 
@@ -387,30 +376,26 @@ function Complete {
 if ($EnableWhenDue) {
     $one = $null
     try {
-        $one = [System.Threading.Mutex]::new($false, 'Local\WindowsToolsRgbWebcamWaiter')
-        $mine = $false
-        try { $mine = $one.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
-        if (-not $mine) { $one.Dispose(); $one = $null; return }   # another waiter is already on it
+        $one = Enter-Mutex -Name 'Local\WindowsToolsRgbWebcamWaiter' -TimeoutMs 0
+        if (-not $one.Held) { return }   # another waiter is already on it
         $NoPrompt = $true   # never a UAC prompt from a hidden process; needs the registered task
-        Write-RgbLog 'waiter started'
+        Write-ToolLog 'waiter started'
         while ($true) {
             $st = Read-HoldState
-            if (-not $st.offByHolds -or -not $st.enableAt) { Write-RgbLog 'nothing pending (held again or already on) - waiter done'; return }
+            if (-not $st.offByHolds -or -not $st.enableAt) { Write-ToolLog 'nothing pending (held again or already on) - waiter done'; return }
             $wait = [datetime]::new([long]$st.enableAt, [DateTimeKind]::Utc) - [datetime]::UtcNow
             if ($wait.TotalSeconds -gt 0) {
                 Start-Sleep -Seconds ([int][math]::Min(60, [math]::Ceiling($wait.TotalSeconds)))
                 continue
             }
-            $lock = [System.Threading.Mutex]::new($false, $HoldMutexName)
-            $locked = $false
+            $lock = Enter-Mutex -Name $HoldMutexName -TimeoutMs 60000
             try {
-                try { $locked = $lock.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
                 $st = Read-HoldState
                 $st.holders = @($st.holders | Where-Object { Test-HolderAlive $_ })
                 if ($st.holders.Count) {
                     $st.enableAt = 0L   # held again: the next release schedules a new turn-on
                     Write-HoldState $st
-                    Write-RgbLog "held by $(Format-Holders $st.holders) - waiter done"
+                    Write-ToolLog "held by $(Format-Holders $st.holders) - waiter done"
                     return
                 }
                 if (-not $st.offByHolds -or -not $st.enableAt -or [datetime]::UtcNow.Ticks -lt $st.enableAt) {
@@ -422,17 +407,16 @@ if ($EnableWhenDue) {
                 if ($res.Ok) { $st.offByHolds = $false }
                 $st.enableAt = 0L
                 Write-HoldState $st
-                Write-RgbLog "$(if ($res.Ok) { 'ok' } else { 'FAILED' }): $($res.Message)"
+                Write-ToolLog "$(if ($res.Ok) { 'ok' } else { 'FAILED' }): $($res.Message)"
                 return
             } finally {
-                if ($locked) { try { $lock.ReleaseMutex() } catch {} }
-                $lock.Dispose()
+                Exit-Mutex $lock
             }
         }
     } catch {
-        Write-RgbLog "waiter error: $($_.Exception.Message)"
+        Write-ToolLog "waiter error: $($_.Exception.Message)"
     } finally {
-        if ($one) { try { $one.ReleaseMutex() } catch {}; $one.Dispose() }
+        Exit-Mutex $one
     }
     return
 }
@@ -440,10 +424,9 @@ if ($EnableWhenDue) {
 # Turned on by hand: no hold turned it off any more, and no turn-on is pending (its waiter stops).
 # Holders stay recorded; the next -Hold turns it off again.
 function Clear-HoldOff {
-    $m = $null; $got = $false
+    $lock = $null
     try {
-        $m = [System.Threading.Mutex]::new($false, $HoldMutexName)
-        try { $got = $m.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+        $lock = Enter-Mutex -Name $HoldMutexName -TimeoutMs 60000
         $st = Read-HoldState
         if ($st.offByHolds -or $st.enableAt) {
             $st.offByHolds = $false
@@ -451,18 +434,15 @@ function Clear-HoldOff {
             Write-HoldState $st
         }
     } catch {} finally {
-        if ($got) { try { $m.ReleaseMutex() } catch {} }
-        if ($m) { $m.Dispose() }
+        Exit-Mutex $lock
     }
 }
 
 if (-not ($Hold -or $Release)) {
     $on = [bool]$Enable
     if ($Toggle) {
-        $rgb = @(Get-Cameras | Where-Object Kind -eq 'RGB')
         # Any RGB camera on: off. All off: on. None: Invoke-RgbChange says "nothing to do".
-        $on = $rgb -and -not @($rgb | Where-Object { -not $_.Disabled })
-        if (-not $rgb) { $on = $true }
+        $on = -not @(Get-Cameras | Where-Object { $_.Kind -eq 'RGB' -and -not $_.Disabled })
     }
     $res = Invoke-RgbChange -On $on
     if ($on -and $res.Ok) { Clear-HoldOff }
@@ -473,10 +453,8 @@ if (-not ($Hold -or $Release)) {
 # Shared by every caller (Loop Segments companion, playlist workflows): the RGB webcam stays
 # off while any holder process runs, and comes back on at the last release only if a hold turned it off.
 $lock = $null
-$locked = $false
 try {
-    $lock = [System.Threading.Mutex]::new($false, $HoldMutexName)
-    try { $locked = $lock.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
+    $lock = Enter-Mutex -Name $HoldMutexName -TimeoutMs 60000
     $st = Read-HoldState
     $st.holders = @($st.holders | Where-Object { (Test-HolderAlive $_) -and -not ($Release -and $HolderPid -and [int]$_.pid -eq $HolderPid) })
     if ($Hold) {
@@ -526,6 +504,5 @@ try {
     Write-HoldState $st
     return (Complete -Ok $res.Ok -Changed $res.Changed -Message $res.Message)
 } finally {
-    if ($locked) { try { $lock.ReleaseMutex() } catch {} }
-    if ($lock) { $lock.Dispose() }
+    Exit-Mutex $lock
 }

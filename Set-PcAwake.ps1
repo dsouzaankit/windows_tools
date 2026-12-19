@@ -58,6 +58,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\Holders.ps1')
+$ToolName = Split-Path -Leaf $PSCommandPath
+$LockName = 'Local\WindowsToolsPcAwake'
 $StateFile = Join-Path $env:TEMP 'windows-tools-pc-awake.json'
 $RestoreCmd = Join-Path $env:TEMP 'windows-tools-pc-awake-restore.cmd'
 $LogFile = Join-Path $env:TEMP 'windows-tools-pc-awake.log'
@@ -72,11 +74,6 @@ $Settings = @(
     @{ key = 'lid'; sub = '4f971e89-eebd-4455-a8de-9e59040e7347'; id = '5ca83367-6e45-459f-a27b-476b1d01c936' }
     @{ key = 'idle'; sub = '238c9fa8-0aad-41ed-83f4-97be242c8f20'; id = '29f6c1db-86da-48c5-9fdb-f2b67b1f44da' }
 )
-
-function Write-AwakeLog {
-    param([string] $Message)
-    try { Add-Content -LiteralPath $LogFile -Value ('{0:yyyy-MM-dd HH:mm:ss} [{1}] {2}' -f (Get-Date), $PID, $Message) -Encoding UTF8 } catch {}
-}
 
 function Invoke-PowerCfg {
     $out = & $PowerCfg @args
@@ -126,16 +123,13 @@ function Read-State {
             $st.saved = $j.saved
             $st.holders = @($j.holders | Where-Object { $_ -and $_.pid })
         }
-    } catch { Write-AwakeLog "state unreadable: $($_.Exception.Message)" }
+    } catch { Write-ToolLog "state unreadable: $($_.Exception.Message)" }
     $st
 }
 
 function Write-State {
     param($State)
-    $tmp = "$StateFile.tmp"
-    [pscustomobject]@{ scheme = $State.scheme; saved = $State.saved; holders = @($State.holders) } |
-        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $tmp -Encoding UTF8
-    Move-Item -LiteralPath $tmp -Destination $StateFile -Force
+    Save-StateFile -Path $StateFile -State ([pscustomobject]@{ scheme = $State.scheme; saved = $State.saved; holders = @($State.holders) })
 }
 
 # Put the saved values back, only where the value is still our 0. Throws with the state file kept.
@@ -150,7 +144,7 @@ function Restore-Plan {
             }
         }
         Update-ActivePlan $State.scheme
-        Write-AwakeLog "restored: $($State.saved | ConvertTo-Json -Compress)"
+        Write-ToolLog "restored: $($State.saved | ConvertTo-Json -Compress)"
     }
     Remove-ItemProperty -LiteralPath $RunOnceKey -Name $RunOnceName -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $StateFile, $RestoreCmd -Force -ErrorAction SilentlyContinue
@@ -176,31 +170,14 @@ function Complete {
     if ($PassThru) { [pscustomobject]@{ Ok = $Ok; Message = $Message } }
 }
 
-# Run -Body with the state lock held.
-function Invoke-Locked {
-    param([scriptblock] $Body)
-    $m = [System.Threading.Mutex]::new($false, 'Local\WindowsToolsPcAwake')
-    $got = $false
-    try {
-        try { $got = $m.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
-        if (-not $got) { throw 'another Set-PcAwake.ps1 is busy' }
-        & $Body
-    } finally {
-        if ($got) { $m.ReleaseMutex() }
-        $m.Dispose()
-    }
-}
-
 if ($Watch) {
-    $w = [System.Threading.Mutex]::new($false, 'Local\WindowsToolsPcAwakeWatcher')
-    $mine = $false
-    try { $mine = $w.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
-    if (-not $mine) { $w.Dispose(); return }
+    $watcher = Enter-Mutex -Name 'Local\WindowsToolsPcAwakeWatcher' -TimeoutMs 0
+    if (-not $watcher.Held) { Exit-Mutex $watcher; return }
     try {
         Add-Type -Namespace WindowsTools -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
         # ES_CONTINUOUS | ES_SYSTEM_REQUIRED; ends with this process.
         [void][WindowsTools.Power]::SetThreadExecutionState([uint32]2147483649)
-    } catch { Write-AwakeLog "stay-awake request failed: $($_.Exception.Message)" }
+    } catch { Write-ToolLog "stay-awake request failed: $($_.Exception.Message)" }
     $script:watching = $true
     while ($script:watching) {
         try {
@@ -212,13 +189,12 @@ if ($Watch) {
                 } else {
                     Restore-Plan $st
                     $script:watching = $false
-                    $w.ReleaseMutex()   # inside the lock, so the next hold's watcher can take over
+                    Exit-Mutex $watcher   # inside the lock, so the next hold's watcher can take over
                 }
             }
-        } catch { Write-AwakeLog "watcher: $($_.Exception.Message)" }
+        } catch { Write-ToolLog "watcher: $($_.Exception.Message)" }
         if ($script:watching) { Start-Sleep -Seconds 5 }
     }
-    $w.Dispose()
     return
 }
 
@@ -278,11 +254,11 @@ if ($Hold -or $Release -or $Toggle -or $Restore) {
                 if ($st.holders.Count -eq 1) { try { Restore-Plan $st } catch {} }
                 throw
             }
-            Write-AwakeLog "held by $(Format-Holders $st.holders); saved $($st.saved | ConvertTo-Json -Compress)"
+            Write-ToolLog "held by $(Format-Holders $st.holders); saved $($st.saved | ConvertTo-Json -Compress)"
             Complete $true ('no sleep on lid close or when idle (battery and plugged in) ' + $(if ($Toggle) { 'until you toggle it off or the PC restarts.' } else { 'while this runs.' }))
         }
     } catch {
-        Write-AwakeLog "failed: $($_.Exception.Message)"
+        Write-ToolLog "failed: $($_.Exception.Message)"
         Complete $false "failed ($($_.Exception.Message))."
     }
     return

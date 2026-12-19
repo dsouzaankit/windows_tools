@@ -64,6 +64,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\Holders.ps1')
+$ToolName = Split-Path -Leaf $PSCommandPath
+$LockName = 'Local\WindowsToolsHotspotHold'
 $StateFile = Join-Path $env:TEMP 'windows-tools-hotspot-hold.json'
 $LogFile = Join-Path $env:TEMP 'windows-tools-hotspot-hold.log'
 $SignalFile = if ($env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE) { $env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE }
@@ -75,11 +77,6 @@ $Stamp = 'yyyyMMddHHmm'
 $ManualName = 'toggled by hand'
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
-
-function Write-HotspotLog {
-    param([string] $Message)
-    try { Add-Content -LiteralPath $LogFile -Value ('{0:yyyy-MM-dd HH:mm:ss} [{1}] {2}' -f (Get-Date), $PID, $Message) -Encoding UTF8 } catch {}
-}
 
 # This PC's Wi-Fi address on an iPhone Personal Hotspot (172.20.10.0/28), else ''.
 function Get-HotspotWifiAddress {
@@ -109,7 +106,7 @@ function Write-Signal {
     param([string] $Value, [string] $Why)
     if ((Read-Signal) -eq $Value) { return }
     [IO.File]::WriteAllText($SignalFile, $Value, [Text.Encoding]::ASCII)
-    Write-HotspotLog "$Value ($Why)"
+    Write-ToolLog "$Value ($Why)"
 }
 
 function Read-State {
@@ -120,16 +117,13 @@ function Read-State {
             $st.holders = @($j.holders | Where-Object { $_ -and $_.pid })
             $st.lastOnTicks = [long]$j.lastOnTicks
         }
-    } catch { Write-HotspotLog "state unreadable: $($_.Exception.Message)" }
+    } catch { Write-ToolLog "state unreadable: $($_.Exception.Message)" }
     $st
 }
 
 function Write-State {
     param($State)
-    $tmp = "$StateFile.tmp"
-    [pscustomobject]@{ holders = @($State.holders); lastOnTicks = $State.lastOnTicks } |
-        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $tmp -Encoding UTF8
-    Move-Item -LiteralPath $tmp -Destination $StateFile -Force
+    Save-StateFile -Path $StateFile -State ([pscustomobject]@{ holders = @($State.holders); lastOnTicks = $State.lastOnTicks })
 }
 
 # Drop ended holders and bring the file in line. Returns the Wi-Fi's hotspot address, or ''.
@@ -164,26 +158,9 @@ function Complete {
     if ($PassThru) { [pscustomobject]@{ Ok = $Ok; Message = $Message } }
 }
 
-# Run -Body with the state lock held.
-function Invoke-Locked {
-    param([scriptblock] $Body)
-    $m = [System.Threading.Mutex]::new($false, 'Local\WindowsToolsHotspotHold')
-    $got = $false
-    try {
-        try { $got = $m.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
-        if (-not $got) { throw 'another Set-HotspotHold.ps1 is busy' }
-        & $Body
-    } finally {
-        if ($got) { $m.ReleaseMutex() }
-        $m.Dispose()
-    }
-}
-
 if ($Watch) {
-    $w = [System.Threading.Mutex]::new($false, 'Local\WindowsToolsHotspotHoldWatcher')
-    $mine = $false
-    try { $mine = $w.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
-    if (-not $mine) { $w.Dispose(); return }
+    $watcher = Enter-Mutex -Name 'Local\WindowsToolsHotspotHoldWatcher' -TimeoutMs 0
+    if (-not $watcher.Held) { Exit-Mutex $watcher; return }
     $script:watching = $true
     $lastError = ''
     while ($script:watching) {
@@ -193,17 +170,16 @@ if ($Watch) {
                 [void](Update-Signal $st)
                 if (-not $st.holders.Count) {
                     $script:watching = $false
-                    $w.ReleaseMutex()   # inside the lock, so the next hold's watcher can take over
+                    Exit-Mutex $watcher   # inside the lock, so the next hold's watcher can take over
                 }
             }
             $lastError = ''
         } catch {
             # Same error every few seconds: log it once.
-            if ($_.Exception.Message -ne $lastError) { $lastError = $_.Exception.Message; Write-HotspotLog "watcher: $lastError" }
+            if ($_.Exception.Message -ne $lastError) { $lastError = $_.Exception.Message; Write-ToolLog "watcher: $lastError" }
         }
         if ($script:watching) { Start-Sleep -Seconds 5 }
     }
-    $w.Dispose()
     return
 }
 
@@ -238,7 +214,7 @@ if ($Hold -or $Release -or $Toggle) {
                 else { 'PC Wi-Fi is not on it; once it joins, the hotspot stays on when the phone is unplugged, while this runs.' })
         }
     } catch {
-        Write-HotspotLog "failed: $($_.Exception.Message)"
+        Write-ToolLog "failed: $($_.Exception.Message)"
         Complete $false "failed ($($_.Exception.Message))."
     }
     return
