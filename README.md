@@ -117,6 +117,25 @@ A value you change during a hold is kept. The display may still turn off; Start 
 button and the critical battery action work as usual. State: `%TEMP%\windows-tools-pc-awake.json`;
 log: `%TEMP%\windows-tools-pc-awake.log`.
 
+### TBD: what slows the laptop with the lid closed on battery
+
+Not proven yet. Seen once (2026-12-19, ASUS Vivobook S 14 S5406SA, Core Ultra 7 258V): an encode fell from 25 to
+about 4.5 fps within seconds and stayed there until it was stopped, about 35 minutes later.
+
+- Ruled out: sleep; battery alone (full speed for 3 minutes on battery first); the power plan's processor limits
+  (battery: maximum state 100 %, no frequency cap, boost on); EcoQoS (that ffmpeg was exempt).
+- Suspected: a power limit set by Intel Dynamic Tuning / Innovation Platform Framework or ASUS firmware when the
+  lid closes. Windows does not log when the lid closes, so the lid itself is an inference.
+
+Next steps:
+
+1. Write a logger: a steady test load, and every second the clock speed, `% Performance Limit`, lid state and
+   power source.
+2. Run it about a minute in each state: battery + lid open, battery + lid closed, plugged in + lid closed,
+   battery + lid open again. Slow only in the second = confirmed; the third shows whether plugging in avoids it,
+   the fourth whether opening the lid clears it.
+3. If confirmed, repeat in another ASUS fan mode to see whether that lifts the limit.
+
 ## Set-HotspotHold.ps1
 
 An iPhone automation turns Personal Hotspot off when the cable comes out. While a holder process runs
