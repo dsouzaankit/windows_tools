@@ -160,8 +160,7 @@ and tap **Add Shortcut**. Or build it by hand, as a new shortcut named `Hotspot 
    **Set Personal Hotspot** Off.
 
 Run it once by hand and choose **Always Allow**. Then make the **Charger** > **Is Disconnected**
-automation run this shortcut. Keep the name exactly: the Loop Segments PC scripts run it by name too
-(`Enable-IphoneTetheringViaUsb.ps1 -Off`, companion `-TetherOffOnQuit`). The older plain `Hotspot Off`
+automation run this shortcut. Only that automation runs it: no PC script does. The older plain `Hotspot Off`
 shortcut is no longer needed.
 
 ### If the shortcut does the wrong thing
