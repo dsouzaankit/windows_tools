@@ -274,7 +274,8 @@ function Invoke-RgbTask {
         Start-Sleep -Milliseconds 300
         $t = Get-ScheduledTask -TaskPath $TaskPath -TaskName $name
         $info = Get-ScheduledTaskInfo -InputObject $t
-        $done = ($t.State -ne 'Running') -and ($info.LastRunTime -ne $before)
+        # 0x41301 = still running: the task can start between the two reads above.
+        $done = ($t.State -ne 'Running') -and ($info.LastRunTime -ne $before) -and ($info.LastTaskResult -ne 0x41301)
     } until ($done -or (Get-Date) -gt $deadline)
     if (-not $done) { throw "Task $TaskPath$name did not finish within 30 s." }
     if ($info.LastTaskResult -ne 0) {
