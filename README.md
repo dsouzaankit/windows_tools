@@ -9,6 +9,7 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `Toggle-RgbWebcam.cmd` | Double-click: RGB webcam off / on |
 | `Toggle-PcAwake.cmd` (`.ps1`) | Double-click: laptop stays awake with the lid closed or idle / normal sleep |
 | `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged / normal |
+| `Toggle-WifiWithWired.ps1` | Right-click > Run with PowerShell: Wi-Fi may stay connected next to a wired connection (the iPhone's USB tether) / Windows' default |
 | `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
 | `Set-PcAwake.ps1` | The sleep tool, with holds |
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
@@ -137,6 +138,28 @@ Next steps:
    battery + lid open again. Slow only in the second = confirmed; the third shows whether plugging in avoids it,
    the fourth whether opening the lid clears it.
 3. If confirmed, repeat in another ASUS fan mode to see whether that lifts the limit.
+
+## Toggle-WifiWithWired.ps1
+
+When a wired connection is up, Windows drops an automatically joined Wi-Fi once its traffic is low. Plugging in
+the iPhone counts as wired (its USB tether), so the PC can leave the iPhone's hotspot a few minutes later although
+the hotspot is still on. This script switches that off through the Windows policy value
+`HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy\fMinimizeConnections` = `0`.
+
+**By hand: right-click > Run with PowerShell**, then accept the UAC prompt. Run it again to remove the value
+(Windows' default).
+
+```powershell
+.\Toggle-WifiWithWired.ps1           # on if off, off if on
+.\Toggle-WifiWithWired.ps1 -Status   # show the setting and the adapters, change nothing
+```
+
+- Set it once and leave it on: it is not a hold, and it stays through restarts. A restart may be needed before
+  Windows follows a change.
+- It covers every network on this PC, not only the hotspot.
+- It does not turn Wi-Fi on or join a network, and it does not change which connection carries the traffic.
+- To check for a drop by Windows: Event Viewer > Applications and Services Logs > Microsoft > Windows >
+  WLAN-AutoConfig, event 8003, "policy disabling auto connect on this interface".
 
 ## Set-HotspotHold.ps1
 
