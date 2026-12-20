@@ -24,6 +24,8 @@
 
   The phone reads its own iCloud copy, which lags behind this file. So a session that is ending releases
   its hold as the first step of its cleanup, not the last (Invoke-SessionHolds.ps1 -Release later is a no-op here).
+  Every change of the file also opens Files on the USB iPhone for a moment (-RefreshPhone, hidden), which
+  makes iOS fetch it. Only -Release leaves that to the session, which runs it at the end of its cleanup.
 
   Hold / Release never throw and never call exit (safe in-process, 5.1 or 7).
   File: %USERPROFILE%\iCloudDrive\iCloud~is~workflow~my~workflows\hotspot_hold.txt, or
@@ -40,11 +42,11 @@
   place. Toggle-HotspotHold.cmd / .ps1 next to this script run it and wait for Enter.
 
 .PARAMETER RefreshPhone
-  For the end of a session's cleanup: when the file went back to 0 in the last 12 hours, open the Files
-  app on the USB iPhone for -FilesSeconds, then go to its Home Screen. Opening Files makes iOS fetch the
-  0 from iCloud before the cable comes out. Once per 0, so several sessions ending together open it once.
-  Nothing happens while anything still holds the hotspot. Needs the cable, an unlocked phone and a Python
-  with pymobiledevice3 (lib\Open-PhoneFiles.py); without one of them it is skipped.
+  When the file changed in the last 12 hours, open the Files app on the USB iPhone for -FilesSeconds, then
+  go back to the app that was in front (or the Home Screen). Opening Files makes iOS fetch the file from
+  iCloud before the cable comes out. Once per change. Runs by itself after a change; a session calls it at
+  the end of its cleanup. Needs the cable, an unlocked phone and a Python with pymobiledevice3
+  (lib\Open-PhoneFiles.py); without one of them it is skipped until the next change or session end.
   -Background: return at once and do it in a hidden process (result in the log).
 
 .PARAMETER Status
@@ -85,8 +87,8 @@ else { Join-Path $env:USERPROFILE 'iCloudDrive\iCloud~is~workflow~my~workflows\h
 $LeaseMinutes = 60      # how far ahead the time is set
 $RenewMinutes = 40      # set again once less than this is left (few iCloud uploads)
 $OffGraceSeconds = 60   # a short Wi-Fi drop does not end the hold
-$RefreshedFile = Join-Path $env:TEMP 'windows-tools-hotspot-refreshed.txt'   # its time = the last -RefreshPhone
-$UploadSeconds = 15     # -RefreshPhone gives iCloud this long to upload the 0 first
+$RefreshedFile = Join-Path $env:TEMP 'windows-tools-hotspot-refreshed.txt'   # its time = that of the file version the phone last got
+$UploadSeconds = 15     # -RefreshPhone gives iCloud this long to upload the file first
 $Stamp = 'yyyyMMddHHmm'
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
@@ -127,6 +129,11 @@ function Write-Signal {
     if ((Read-Signal) -eq $Value) { return }
     [IO.File]::WriteAllText($SignalFile, $Value, [Text.Encoding]::ASCII)
     Write-ToolLog "$Value ($Why)"
+    # A session that releases its hold runs -RefreshPhone itself, after the USB steps of its cleanup.
+    if (-not $Release) {
+        try { Start-HiddenScript -Path $PSCommandPath -Arguments '-RefreshPhone -Quiet' }
+        catch { Write-ToolLog "refresh not started: $($_.Exception.Message)" }
+    }
 }
 
 function Read-State {
@@ -187,11 +194,9 @@ function Complete {
 
 # Why -RefreshPhone has nothing to do, or ''.
 function Get-RefreshSkipReason {
-    $sig = Read-Signal
-    if (-not $sig) { return 'no hold file' }
-    if ($sig -ne '0') { return 'still held' }
+    if (-not (Read-Signal)) { return 'no hold file' }
     $written = (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc
-    if ($written -lt [datetime]::UtcNow.AddHours(-12)) { return 'no hold ended lately' }
+    if ($written -lt [datetime]::UtcNow.AddHours(-12)) { return 'no recent change' }
     if ((Test-Path -LiteralPath $RefreshedFile) -and (Get-Item -LiteralPath $RefreshedFile).LastWriteTimeUtc -ge $written) { return 'already done' }
     ''
 }
@@ -235,7 +240,7 @@ if ($RefreshPhone) {
         if ($why) { return (Complete $true "phone's copy not refreshed ($why).") }
         if ($Background) {
             Start-HiddenScript -Path $PSCommandPath -Arguments "-RefreshPhone -Quiet -FilesSeconds $FilesSeconds"
-            return (Complete $true 'opening Files on the phone shortly, so iCloud brings it the end of the hold.')
+            return (Complete $true 'opening Files on the phone shortly, so iCloud brings it the current hold.')
         }
         # One at a time: a second one waits, then finds it done.
         $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 90000
@@ -244,16 +249,18 @@ if ($RefreshPhone) {
             $wait = $UploadSeconds - ([datetime]::UtcNow - (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc).TotalSeconds
             if ($wait -gt 0) { Start-Sleep -Milliseconds ([int](1000 * [Math]::Min($wait, $UploadSeconds))) }
         }
-        $why = Get-RefreshSkipReason   # again: a new session may have started meanwhile
+        $why = Get-RefreshSkipReason   # again: another refresh may have done it meanwhile
         if ($why) { return (Complete $true "phone's copy not refreshed ($why).") }
         $python = Find-PhonePython
         if (-not $python) { return (Complete $true "phone's copy not refreshed (no Python with pymobiledevice3).") }
+        $version = (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc   # a change from here on needs its own refresh
         $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$(Join-Path $PSScriptRoot 'lib\Open-PhoneFiles.py')`" $FilesSeconds" (30 + $FilesSeconds)
         $ok = $true
         switch ($r.Code) {
             0 {
                 [IO.File]::WriteAllText($RefreshedFile, (Get-Date -Format o))
-                $msg = "Files was open on the phone for $FilesSeconds s, so iCloud brings it the end of the hold."
+                [IO.File]::SetLastWriteTimeUtc($RefreshedFile, $version)
+                $msg = "Files was open on the phone for $FilesSeconds s, so iCloud brings it $(Read-Signal)."
             }
             2 { $msg = "phone's copy not refreshed (no iPhone on USB)." }
             3 { $msg = "phone's copy not refreshed (the phone did not open Files: locked?)." }

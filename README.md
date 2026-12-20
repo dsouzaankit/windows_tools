@@ -191,18 +191,24 @@ For workflows and the companion, a hidden watcher (`-Watch`, started by the hold
   cleanup to bring the `0` to the phone. Unplugged before it arrives, the phone still leaves Hotspot on.
 - PC dead or iCloud not syncing: the time passes by itself, within an hour.
 
-**The phone's copy:** iOS may fetch the new `0` late, but opening the Files app makes it look. So at the
-end of its cleanup a session runs `.\Set-HotspotHold.ps1 -RefreshPhone`: when the file went back to `0`, it
-opens Files on the iPhone for 6 s over USB, then goes to the Home Screen.
+**The phone's copy:** iOS may fetch a change late, but opening the Files app makes it look. So after every
+change of the file (hold, renewal about every 20 minutes, toggle, back to `0`) the script runs itself hidden as
+`-RefreshPhone`: it opens Files on the iPhone for 6 s over USB, then goes back to the app that was in front, or
+to the Home Screen.
 
-- Once per `0`, at least 15 s after it was written (iCloud uploads it first), and never while something
-  still holds the hotspot.
+- Once per change, at least 15 s after it was written (iCloud uploads it first).
+- A released hold (`-Release`) is the exception: the ending session calls `-RefreshPhone` at the end of its own
+  cleanup, so Files does not get in the way of its USB steps. The companion waits for it; the playlist
+  workflows use `-Background`.
+- The app in front is covered for those seconds, which can pause a video. If you open another app meanwhile,
+  that one stays.
 - It needs the cable in, the phone unlocked with Developer Mode on, and a Python (3.9 to 3.13) with
-  `pymobiledevice3`; otherwise it is skipped. An app you are using on the phone is left for the Home Screen.
-- Phone locked: one try, then skipped, with no waiting for an unlock and no retry (a few seconds, plus the
-  15 s above). Phone not answering: stopped after 36 s. The session's cleanup goes on either way; the phone
-  then gets the `0` whenever iOS next syncs, and a later session end in the next 12 h tries again.
-- The companion waits for it. The playlist workflows use `-Background` (hidden; the result is in the log).
+  `pymobiledevice3`; otherwise it is skipped.
+- Phone locked: one try, then skipped, with no waiting for an unlock (about 15 s, plus the 15 s above). Killing
+  iCloud Drive's sync daemon (`bird`) over USB instead is no way around it: on a locked phone it stayed stopped
+  for minutes, so nothing synced.
+- Phone not answering: stopped after 36 s. The phone then gets the file whenever iOS next syncs, or at the next
+  change or session end. The result is in the log (`refresh:`).
 
 The USB tether alone does not count, since it ends with the cable. The file only answers the moment of
 unplugging: when the last session ends with the phone already unplugged, nothing turns Hotspot off.

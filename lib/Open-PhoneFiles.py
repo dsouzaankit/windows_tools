@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Open the Files app on the USB iPhone for a few seconds, then go to the Home Screen.
+"""Open the Files app on the USB iPhone for a few seconds, then go back to the app that was in front.
 
 Opening Files makes iOS fetch changed iCloud Drive files (here hotspot_hold.txt). Run by
 Set-HotspotHold.ps1 -RefreshPhone. Needs pymobiledevice3 and Developer Mode on the phone.
+With no app in front it ends on the Home Screen. If something else replaced Files meanwhile, that stays.
 
 Usage: Open-PhoneFiles.py [seconds]
 Exit codes: 0 Files was open, 1 failed (details on stderr), 2 no iPhone on USB, 3 phone locked, or it
@@ -22,10 +23,20 @@ def _log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
+async def _front_app(device_info) -> str:
+    """Bundle id of the app in front, or "" (Home Screen). System helpers outside an app folder don't count."""
+    for p in await device_info.proclist():
+        path = str(p.get("realAppName") or "")
+        if p.get("foregroundRunning") and p.get("isApplication") and ("/Application/" in path or "/Applications/" in path):
+            return str(p.get("bundleIdentifier") or "")
+    return ""
+
+
 async def run(seconds: float) -> int:
     from pymobiledevice3.exceptions import PasswordRequiredError
     from pymobiledevice3.lockdown import create_using_usbmux
     from pymobiledevice3.remote.userspace_tunnel import UserspaceRsdTunnel
+    from pymobiledevice3.services.dvt.instruments.device_info import DeviceInfo
     from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
     from pymobiledevice3.services.dvt.instruments.process_control import ProcessControl
 
@@ -50,11 +61,16 @@ async def run(seconds: float) -> int:
     opened = False
     try:
         async with UserspaceRsdTunnel() as rsd:
-            async with DvtProvider(rsd) as dvt, ProcessControl(dvt) as pc:
+            async with DvtProvider(rsd) as dvt, DeviceInfo(dvt) as info, ProcessControl(dvt) as pc:
+                before = await _front_app(info)
+                if before == FILES:  # already open: leave it first, so that opening it counts
+                    await pc.launch(HOME, kill_existing=False)
+                    await asyncio.sleep(1)
                 await pc.launch(FILES, kill_existing=False)
                 opened = True
                 await asyncio.sleep(seconds)
-                await pc.launch(HOME, kill_existing=False)
+                if before != FILES and await _front_app(info) == FILES:
+                    await pc.launch(before or HOME, kill_existing=False)
     except PasswordRequiredError:
         return 0 if opened else 3
     except Exception as exc:  # noqa: BLE001
