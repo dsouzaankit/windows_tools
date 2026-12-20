@@ -199,6 +199,9 @@ opens Files on the iPhone for 6 s over USB, then goes to the Home Screen.
   still holds the hotspot.
 - It needs the cable in, the phone unlocked with Developer Mode on, and a Python (3.9 to 3.13) with
   `pymobiledevice3`; otherwise it is skipped. An app you are using on the phone is left for the Home Screen.
+- Phone locked: one try, then skipped, with no waiting for an unlock and no retry (a few seconds, plus the
+  15 s above). Phone not answering: stopped after 36 s. The session's cleanup goes on either way; the phone
+  then gets the `0` whenever iOS next syncs, and a later session end in the next 12 h tries again.
 - The companion waits for it. The playlist workflows use `-Background` (hidden; the result is in the log).
 
 The USB tether alone does not count, since it ends with the cable. The file only answers the moment of
