@@ -47,6 +47,8 @@
   iCloud before the cable comes out. Once per change. Runs by itself after a change; a session calls it at
   the end of its cleanup. Needs the cable, an unlocked phone and a Python with pymobiledevice3
   (lib\Open-PhoneFiles.py); without one of them it is skipped until the next change or session end.
+  Locked: a hidden process (-AfterUnlock) waits for the unlock and then does it. It ends when the cable
+  comes out, or 60 minutes after the file last changed: the phone's old hold has then passed anyway.
   -Background: return at once and do it in a hidden process (result in the log).
 
 .PARAMETER Status
@@ -66,6 +68,8 @@ param(
     [Parameter(ParameterSetName = 'Watch', Mandatory)][switch]$Watch,
     [Parameter(ParameterSetName = 'Refresh', Mandatory)][switch]$RefreshPhone,
     [Parameter(ParameterSetName = 'Refresh')][switch]$Background,
+    [Parameter(ParameterSetName = 'Refresh')][switch]$AfterUnlock,
+    [Parameter(ParameterSetName = 'Refresh')][switch]$NoUnlockWait,   # for the -AfterUnlock process itself
     [Parameter(ParameterSetName = 'Refresh')][ValidateRange(1, 60)][int]$FilesSeconds = 6,
     # Hold: default this process. Release: 0 = only ended holders.
     [Parameter(ParameterSetName = 'Hold')]
@@ -233,6 +237,29 @@ function Find-PhonePython {
     }
 }
 
+# Started by a refresh that a locked phone refused. One at a time; a later change only extends the wait.
+if ($AfterUnlock) {
+    $waiter = Enter-Mutex -Name 'Local\WindowsToolsHotspotUnlockWait' -TimeoutMs 0
+    try {
+        if (-not $waiter.Held) { return }
+        $python = Find-PhonePython
+        if (-not $python) { return }
+        Write-ToolLog 'refresh: waiting for the phone to be unlocked'
+        $tries = 0
+        while (-not (Get-RefreshSkipReason)) {
+            $left = [int]($LeaseMinutes * 60 - ([datetime]::UtcNow - (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc).TotalSeconds)
+            if ($left -lt 5) { Write-ToolLog 'refresh: the phone was not unlocked in time'; break }
+            $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$(Join-Path $PSScriptRoot 'lib\Open-PhoneFiles.py')`" --wait-unlock $left" ($left + 30)
+            if ($r.Code -eq 5) { continue }   # the file may have changed meanwhile
+            if ($r.Code -ne 0) { Write-ToolLog "refresh: stopped waiting for the unlock (no iPhone on USB). $($r.Error)"; break }
+            if (++$tries -gt 5) { Write-ToolLog 'refresh: gave up, the phone keeps refusing Files'; break }
+            & $PSCommandPath -RefreshPhone -NoUnlockWait -Quiet -FilesSeconds $FilesSeconds 3>$null
+        }
+    } catch { Write-ToolLog "unlock wait failed: $($_.Exception.Message)" }
+    finally { Exit-Mutex $waiter }
+    return
+}
+
 if ($RefreshPhone) {
     $lock = $null
     try {
@@ -263,7 +290,14 @@ if ($RefreshPhone) {
                 $msg = "Files was open on the phone for $FilesSeconds s, so iCloud brings it $(Read-Signal)."
             }
             2 { $msg = "phone's copy not refreshed (no iPhone on USB)." }
-            3 { $msg = "phone's copy not refreshed (the phone did not open Files: locked?)." }
+            3 {
+                $msg = 'the phone did not open Files (locked?)'
+                if ($NoUnlockWait) { $msg += '.' }
+                else {
+                    $msg += '; it opens once the phone is unlocked.'
+                    Start-HiddenScript -Path $PSCommandPath -Arguments "-RefreshPhone -AfterUnlock -Quiet -FilesSeconds $FilesSeconds"
+                }
+            }
             default { $ok = $false; $msg = "Files did not open on the phone ($(($r.Error -split '\r?\n')[-1]))." }
         }
         Write-ToolLog "refresh: $msg"

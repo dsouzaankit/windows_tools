@@ -204,9 +204,12 @@ to the Home Screen.
   that one stays.
 - It needs the cable in, the phone unlocked with Developer Mode on, and a Python (3.9 to 3.13) with
   `pymobiledevice3`; otherwise it is skipped.
-- Phone locked: one try, then skipped, with no waiting for an unlock (about 15 s, plus the 15 s above). Killing
-  iCloud Drive's sync daemon (`bird`) over USB instead is no way around it: on a locked phone it stayed stopped
-  for minutes, so nothing synced.
+- Phone locked (it refuses to open Files): a hidden process follows the phone's live log over USB and opens
+  Files right after the unlock. The session does not wait for it. It ends when the cable comes out, or 60
+  minutes after the file last changed: the phone's old hold has passed by then anyway. Keep the cable in for
+  about 15 s after unlocking.
+- Killing iCloud Drive's sync daemon (`bird`) over USB is no way around the lock: on a locked phone it stayed
+  stopped for minutes. Killed together with `fileproviderd` both restarted in 2 s, but no fetch was seen.
 - Phone not answering: stopped after 36 s. The phone then gets the file whenever iOS next syncs, or at the next
   change or session end. The result is in the log (`refresh:`).
 
