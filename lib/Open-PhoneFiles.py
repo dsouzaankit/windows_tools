@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Open the Files app on the USB iPhone for a few seconds, then go to the Home Screen.
+
+Opening Files makes iOS fetch changed iCloud Drive files (here hotspot_hold.txt). Run by
+Set-HotspotHold.ps1 -RefreshPhone. Needs pymobiledevice3 and Developer Mode on the phone.
+
+Usage: Open-PhoneFiles.py [seconds]
+Exit codes: 0 Files was open, 1 failed (details on stderr), 2 no iPhone on USB, 3 phone locked, or it
+refused to open the app (what a locked screen does: the PC cannot see that lock over USB).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+
+FILES = "com.apple.DocumentsApp"
+HOME = "com.apple.springboard"
+
+
+def _log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
+async def run(seconds: float) -> int:
+    from pymobiledevice3.exceptions import PasswordRequiredError
+    from pymobiledevice3.lockdown import create_using_usbmux
+    from pymobiledevice3.remote.userspace_tunnel import UserspaceRsdTunnel
+    from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
+    from pymobiledevice3.services.dvt.instruments.process_control import ProcessControl
+
+    try:
+        lockdown = await create_using_usbmux()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"no device: {type(exc).__name__}: {exc}")
+        return 2
+    try:
+        conn = await lockdown.start_lockdown_service("com.apple.mobile.installation_proxy")
+        await conn.close()
+    except PasswordRequiredError:
+        return 3
+    except Exception as exc:  # noqa: BLE001
+        _log(f"lock probe: {type(exc).__name__}: {exc}")
+    finally:
+        try:
+            await lockdown.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    opened = False
+    try:
+        async with UserspaceRsdTunnel() as rsd:
+            async with DvtProvider(rsd) as dvt, ProcessControl(dvt) as pc:
+                await pc.launch(FILES, kill_existing=False)
+                opened = True
+                await asyncio.sleep(seconds)
+                await pc.launch(HOME, kill_existing=False)
+    except PasswordRequiredError:
+        return 0 if opened else 3
+    except Exception as exc:  # noqa: BLE001
+        _log(" ".join(f"{type(exc).__name__}: {exc}".split()))
+        if opened:
+            return 0
+        return 3 if "Request to launch" in str(exc) else 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(run(float(sys.argv[1]) if len(sys.argv) > 1 else 6)))

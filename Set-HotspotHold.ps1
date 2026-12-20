@@ -39,12 +39,21 @@
   It is a hold of its own, so a workflow or companion ending does not end it, and toggling it off leaves theirs in
   place. Toggle-HotspotHold.cmd / .ps1 next to this script run it and wait for Enter.
 
+.PARAMETER RefreshPhone
+  For the end of a session's cleanup: when the file went back to 0 in the last 12 hours, open the Files
+  app on the USB iPhone for -FilesSeconds, then go to its Home Screen. Opening Files makes iOS fetch the
+  0 from iCloud before the cable comes out. Once per 0, so several sessions ending together open it once.
+  Nothing happens while anything still holds the hotspot. Needs the cable, an unlocked phone and a Python
+  with pymobiledevice3 (lib\Open-PhoneFiles.py); without one of them it is skipped.
+  -Background: return at once and do it in a hidden process (result in the log).
+
 .PARAMETER Status
   Show the file, the holders and whether the Wi-Fi is on the hotspot (the default).
 
 .EXAMPLE
   & .\Set-HotspotHold.ps1 -Hold -HolderPid $PID -HolderName my-tool -PassThru -Quiet
   & .\Set-HotspotHold.ps1 -Release -HolderPid $PID -PassThru -Quiet
+  & .\Set-HotspotHold.ps1 -RefreshPhone
 #>
 [CmdletBinding(DefaultParameterSetName = 'Status')]
 param(
@@ -53,6 +62,9 @@ param(
     [Parameter(ParameterSetName = 'Release', Mandatory)][switch]$Release,
     [Parameter(ParameterSetName = 'Toggle', Mandatory)][switch]$Toggle,
     [Parameter(ParameterSetName = 'Watch', Mandatory)][switch]$Watch,
+    [Parameter(ParameterSetName = 'Refresh', Mandatory)][switch]$RefreshPhone,
+    [Parameter(ParameterSetName = 'Refresh')][switch]$Background,
+    [Parameter(ParameterSetName = 'Refresh')][ValidateRange(1, 60)][int]$FilesSeconds = 6,
     # Hold: default this process. Release: 0 = only ended holders.
     [Parameter(ParameterSetName = 'Hold')]
     [Parameter(ParameterSetName = 'Release')][int]$HolderPid = 0,
@@ -73,6 +85,8 @@ else { Join-Path $env:USERPROFILE 'iCloudDrive\iCloud~is~workflow~my~workflows\h
 $LeaseMinutes = 60      # how far ahead the time is set
 $RenewMinutes = 40      # set again once less than this is left (few iCloud uploads)
 $OffGraceSeconds = 60   # a short Wi-Fi drop does not end the hold
+$RefreshedFile = Join-Path $env:TEMP 'windows-tools-hotspot-refreshed.txt'   # its time = the last -RefreshPhone
+$UploadSeconds = 15     # -RefreshPhone gives iCloud this long to upload the 0 first
 $Stamp = 'yyyyMMddHHmm'
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
@@ -169,6 +183,89 @@ function Complete {
     param([bool] $Ok, [string] $Message)
     if (-not $Quiet) { if ($Ok) { Write-Host $Message } else { Write-Warning $Message } }
     if ($PassThru) { [pscustomobject]@{ Ok = $Ok; Message = $Message } }
+}
+
+# Why -RefreshPhone has nothing to do, or ''.
+function Get-RefreshSkipReason {
+    $sig = Read-Signal
+    if (-not $sig) { return 'no hold file' }
+    if ($sig -ne '0') { return 'still held' }
+    $written = (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc
+    if ($written -lt [datetime]::UtcNow.AddHours(-12)) { return 'no hold ended lately' }
+    if ((Test-Path -LiteralPath $RefreshedFile) -and (Get-Item -LiteralPath $RefreshedFile).LastWriteTimeUtc -ge $written) { return 'already done' }
+    ''
+}
+
+# Run an exe hidden. Returns its exit code and stderr; 124 = stopped after the time limit.
+function Invoke-TimedExe {
+    param([string] $Exe, [string] $Arguments, [int] $TimeoutSec)
+    $psi = [Diagnostics.ProcessStartInfo]::new($Exe, $Arguments)
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $out = $p.StandardOutput.ReadToEndAsync()
+    $err = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+        & "$env:WINDIR\System32\taskkill.exe" /PID $p.Id /T /F 2>&1 | Out-Null
+        return [pscustomobject]@{ Code = 124; Error = "no answer in $TimeoutSec s" }
+    }
+    [void]$out.Result
+    [pscustomobject]@{ Code = $p.ExitCode; Error = $err.Result.Trim() }
+}
+
+# A Python that has pymobiledevice3: Exe and the arguments before the script, or $null.
+function Find-PhonePython {
+    $c = @()
+    $py = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($py) { foreach ($v in '3.12', '3.11', '3.10', '3.9', '3.13') { $c += [pscustomobject]@{ Exe = $py.Source; Prefix = "-$v " } } }
+    $python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($python) { $c += [pscustomobject]@{ Exe = $python.Source; Prefix = '' } }
+    foreach ($x in $c) {
+        $r = Invoke-TimedExe $x.Exe "$($x.Prefix)-c `"import importlib.util as u,sys; sys.exit(0 if u.find_spec('pymobiledevice3') else 9)`"" 20
+        if ($r.Code -eq 0) { return $x }
+    }
+}
+
+if ($RefreshPhone) {
+    $lock = $null
+    try {
+        $why = Get-RefreshSkipReason
+        if ($why) { return (Complete $true "phone's copy not refreshed ($why).") }
+        if ($Background) {
+            Start-HiddenScript -Path $PSCommandPath -Arguments "-RefreshPhone -Quiet -FilesSeconds $FilesSeconds"
+            return (Complete $true 'opening Files on the phone shortly, so iCloud brings it the end of the hold.')
+        }
+        # One at a time: a second one waits, then finds it done.
+        $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 90000
+        if (-not $lock.Held) { throw 'another refresh is still running' }
+        if (-not (Get-RefreshSkipReason)) {
+            $wait = $UploadSeconds - ([datetime]::UtcNow - (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc).TotalSeconds
+            if ($wait -gt 0) { Start-Sleep -Milliseconds ([int](1000 * [Math]::Min($wait, $UploadSeconds))) }
+        }
+        $why = Get-RefreshSkipReason   # again: a new session may have started meanwhile
+        if ($why) { return (Complete $true "phone's copy not refreshed ($why).") }
+        $python = Find-PhonePython
+        if (-not $python) { return (Complete $true "phone's copy not refreshed (no Python with pymobiledevice3).") }
+        $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$(Join-Path $PSScriptRoot 'lib\Open-PhoneFiles.py')`" $FilesSeconds" (30 + $FilesSeconds)
+        $ok = $true
+        switch ($r.Code) {
+            0 {
+                [IO.File]::WriteAllText($RefreshedFile, (Get-Date -Format o))
+                $msg = "Files was open on the phone for $FilesSeconds s, so iCloud brings it the end of the hold."
+            }
+            2 { $msg = "phone's copy not refreshed (no iPhone on USB)." }
+            3 { $msg = "phone's copy not refreshed (the phone did not open Files: locked?)." }
+            default { $ok = $false; $msg = "Files did not open on the phone ($(($r.Error -split '\r?\n')[-1]))." }
+        }
+        Write-ToolLog "refresh: $msg"
+        Complete $ok $msg
+    } catch {
+        Write-ToolLog "refresh failed: $($_.Exception.Message)"
+        Complete $false "phone refresh failed ($($_.Exception.Message))."
+    } finally { Exit-Mutex $lock }
+    return
 }
 
 if ($Watch) {

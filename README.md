@@ -15,6 +15,7 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
 | `Invoke-SessionHolds.ps1` | What projects call: all holds for one process, at its start and end |
 | `lib\Holders.ps1` | Shared by the three tools |
+| `lib\Open-PhoneFiles.py` | Opens Files on the iPhone for a few seconds (`Set-HotspotHold.ps1 -RefreshPhone`) |
 
 ## Use from a project
 
@@ -189,6 +190,16 @@ For workflows and the companion, a hidden watcher (`-Watch`, started by the hold
 - A session that ends releases its hold as the first step of its cleanup, so iCloud has the rest of the
   cleanup to bring the `0` to the phone. Unplugged before it arrives, the phone still leaves Hotspot on.
 - PC dead or iCloud not syncing: the time passes by itself, within an hour.
+
+**The phone's copy:** iOS may fetch the new `0` late, but opening the Files app makes it look. So at the
+end of its cleanup a session runs `.\Set-HotspotHold.ps1 -RefreshPhone`: when the file went back to `0`, it
+opens Files on the iPhone for 6 s over USB, then goes to the Home Screen.
+
+- Once per `0`, at least 15 s after it was written (iCloud uploads it first), and never while something
+  still holds the hotspot.
+- It needs the cable in, the phone unlocked with Developer Mode on, and a Python (3.9 to 3.13) with
+  `pymobiledevice3`; otherwise it is skipped. An app you are using on the phone is left for the Home Screen.
+- The companion waits for it. The playlist workflows use `-Background` (hidden; the result is in the log).
 
 The USB tether alone does not count, since it ends with the cable. The file only answers the moment of
 unplugging: when the last session ends with the phone already unplugged, nothing turns Hotspot off.
