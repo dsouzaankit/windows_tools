@@ -1,7 +1,8 @@
 # windows_tools
 
-Small tweaks for a Windows laptop that more than one project can use. Needs Windows PowerShell 5.1 or
-PowerShell 7.
+Small tweaks for a Windows laptop that more than one project can use. Uses PowerShell 7 when
+it is installed in `%ProgramFiles%\PowerShell\7`, else Windows PowerShell 5.1: the `.cmd` files, the hidden
+background processes and the RGB webcam tasks. A script you run yourself stays in the PowerShell you run it from.
 
 | Script | What |
 |---|---|
@@ -56,7 +57,8 @@ the companion or a workflow (see Holds); their next start turns it off again.
 `-Register` adds `\WindowsTools\RgbWebcamOff` and `\WindowsTools\RgbWebcamOn`. They run a fixed
 command (stored in the task, not this file) with highest privileges, so later non-admin runs switch
 the camera without a UAC prompt. Without them, a non-admin run asks for UAC (`-NoPrompt`: warn and
-stop instead).
+stop instead). The tasks keep the PowerShell found at that time: run `-Register` again after installing
+or removing PowerShell 7.
 
 ### Holds (several tools at once)
 

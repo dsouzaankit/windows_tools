@@ -2,7 +2,10 @@
 # locks, state files, logs and hidden helpers.
 
 $ManualPid = -1   # a hold made by hand (Set-PcAwake.ps1 -Toggle): no process, stays until dropped
-$PowerShellExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+# PowerShell 7 if installed, else Windows PowerShell 5.1. Only the Program Files copy, not whatever is on
+# PATH: the elevated RGB webcam tasks run it, so it must not be in a folder that needs no admin to change.
+$PowerShellExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+if (-not (Test-Path -LiteralPath $PowerShellExe)) { $PowerShellExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe' }
 $ConhostExe = Join-Path $env:WINDIR 'System32\conhost.exe'
 
 # Holder record for a running process, or $null when it is not running.
@@ -30,7 +33,7 @@ function Format-Holders {
     (@($Holders) | ForEach-Object { if ([int]$_.pid -eq $ManualPid) { $_.name } else { "$($_.name) (pid $($_.pid))" } }) -join ', '
 }
 
-# Run a script of this folder in a hidden Windows PowerShell that outlives the caller's console.
+# Run a script of this folder in a hidden PowerShell ($PowerShellExe) that outlives the caller's console.
 function Start-HiddenScript {
     param([string] $Path, [string] $Arguments)
     $argLine = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Path`" $Arguments"
