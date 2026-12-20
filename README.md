@@ -8,7 +8,7 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 |---|---|
 | `Toggle-RgbWebcam.cmd` | Double-click: RGB webcam off / on |
 | `Toggle-PcAwake.cmd` (`.ps1`) | Double-click: laptop stays awake with the lid closed or idle / normal sleep |
-| `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged / normal |
+| `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged, for 60 minutes / normal |
 | `Toggle-WifiWithWired.ps1` | Right-click > Run with PowerShell: Wi-Fi may stay connected next to a wired connection (the iPhone's USB tether) / Windows' default |
 | `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
 | `Set-PcAwake.ps1` | The sleep tool, with holds |
@@ -176,9 +176,10 @@ in the iCloud Drive folder of the Shortcuts app:
 
 **By hand: double-click `Toggle-HotspotHold.cmd`** (or right-click `Toggle-HotspotHold.ps1` > Run with
 PowerShell). Nothing else has to be running, and the PC need not be on the hotspot. The first click
-holds until you click again, sign out or restart the PC; the second ends it, unless a workflow or the
-companion still holds it. It shows the result and waits for Enter. If the PC sleeps, the hold runs out
-within the hour and comes back when it wakes; `Toggle-PcAwake.cmd` keeps it awake.
+holds for 60 minutes and then ends by itself (not renewed); a second click within that time ends it
+sooner. A workflow or the companion that still runs keeps its own hold either way, and one that ends
+leaves yours in place: the file then says when your 60 minutes end. It shows the result and waits for
+Enter.
 
 For workflows and the companion, a hidden watcher (`-Watch`, started by the hold) checks every 5 s:
 

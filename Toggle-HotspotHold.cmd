@@ -1,5 +1,5 @@
 @echo off
-rem Double-click: tell the iPhone to leave Personal Hotspot on when unplugged if it is off, back to normal if it is on.
+rem Double-click: tell the iPhone to leave Personal Hotspot on for 60 minutes when unplugged; again = back to normal.
 setlocal
 rem PowerShell 7 if installed, else Windows PowerShell 5.1.
 set "PS_EXE=%ProgramFiles%\PowerShell\7\pwsh.exe"
