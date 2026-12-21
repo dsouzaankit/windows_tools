@@ -93,6 +93,7 @@ $RenewMinutes = 40      # set again once less than this is left (few iCloud uplo
 $OffGraceSeconds = 60   # a short Wi-Fi drop does not end the hold
 $RefreshedFile = Join-Path $env:TEMP 'windows-tools-hotspot-refreshed.txt'   # its time = that of the file version the phone last got
 $UploadSeconds = 15     # -RefreshPhone gives iCloud this long to upload the file first
+$PhoneScript = Join-Path $PSScriptRoot 'lib\Open-PhoneFiles.py'
 $Stamp = 'yyyyMMddHHmm'
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
@@ -121,6 +122,11 @@ function Select-LiveHolder {
     $Holders | Where-Object {
         if ([int]$_.pid -eq $ManualPid) { [long]$_.untilTicks -gt [datetime]::UtcNow.Ticks } else { Test-HolderAlive $_ }
     }
+}
+
+# When the hold file last changed (UTC). Throws when it is missing.
+function Get-SignalWritten {
+    (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc
 }
 
 function Read-Signal {
@@ -171,7 +177,7 @@ function Update-Signal {
     if ($ip) { $State.lastOnTicks = $now.ToUniversalTime().Ticks }
     $manual = $State.holders | Where-Object { [int]$_.pid -eq $ManualPid } | Select-Object -First 1
     $sessions = @($State.holders | Where-Object { [int]$_.pid -ne $ManualPid })
-    $offTicks = $now.ToUniversalTime().Ticks - $State.lastOnTicks
+    $offTooLong = ($now.ToUniversalTime().Ticks - $State.lastOnTicks) -gt $OffGraceSeconds * [TimeSpan]::TicksPerSecond
     if ($sessions.Count -and $ip) {
         $until = [datetime]::MinValue
         $ok = [datetime]::TryParseExact((Read-Signal), $Stamp, $Invariant, [Globalization.DateTimeStyles]::None, [ref]$until)
@@ -179,11 +185,11 @@ function Update-Signal {
         if (-not $ok -or $until -lt $now.AddMinutes($RenewMinutes) -or $until -gt $now.AddMinutes($LeaseMinutes + 1)) {
             Write-Signal $now.AddMinutes($LeaseMinutes).ToString($Stamp, $Invariant) "Wi-Fi on the hotspot ($ip), held by $(Format-Holders $State.holders)"
         }
-    } elseif ($manual -and (-not $sessions.Count -or $offTicks -gt $OffGraceSeconds * [TimeSpan]::TicksPerSecond)) {
+    } elseif ($manual -and (-not $sessions.Count -or $offTooLong)) {
         # Only the -Toggle hold counts now: its own end time, never renewed.
         $end = [datetime]::new([long]$manual.untilTicks, [DateTimeKind]::Utc).ToLocalTime()
         Write-Signal $end.ToString($Stamp, $Invariant) "held by $(Format-Holders $State.holders)"
-    } elseif ($offTicks -gt $OffGraceSeconds * [TimeSpan]::TicksPerSecond) {
+    } elseif ($offTooLong) {
         Write-Signal '0' 'Wi-Fi not on the hotspot'
     }
     Write-State $State
@@ -199,7 +205,7 @@ function Complete {
 # Why -RefreshPhone has nothing to do, or ''.
 function Get-RefreshSkipReason {
     if (-not (Read-Signal)) { return 'no hold file' }
-    $written = (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc
+    $written = Get-SignalWritten
     if ($written -lt [datetime]::UtcNow.AddHours(-12)) { return 'no recent change' }
     if ((Test-Path -LiteralPath $RefreshedFile) -and (Get-Item -LiteralPath $RefreshedFile).LastWriteTimeUtc -ge $written) { return 'already done' }
     ''
@@ -247,9 +253,9 @@ if ($AfterUnlock) {
         Write-ToolLog 'refresh: waiting for the phone to be unlocked'
         $tries = 0
         while (-not (Get-RefreshSkipReason)) {
-            $left = [int]($LeaseMinutes * 60 - ([datetime]::UtcNow - (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc).TotalSeconds)
+            $left = [int]($LeaseMinutes * 60 - ([datetime]::UtcNow - (Get-SignalWritten)).TotalSeconds)
             if ($left -lt 5) { Write-ToolLog 'refresh: the phone was not unlocked in time'; break }
-            $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$(Join-Path $PSScriptRoot 'lib\Open-PhoneFiles.py')`" --wait-unlock $left" ($left + 30)
+            $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$PhoneScript`" --wait-unlock $left" ($left + 30)
             if ($r.Code -eq 5) { continue }   # the file may have changed meanwhile
             if ($r.Code -ne 0) { Write-ToolLog "refresh: stopped waiting for the unlock (no iPhone on USB). $($r.Error)"; break }
             if (++$tries -gt 5) { Write-ToolLog 'refresh: gave up, the phone keeps refusing Files'; break }
@@ -273,15 +279,15 @@ if ($RefreshPhone) {
         $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 90000
         if (-not $lock.Held) { throw 'another refresh is still running' }
         if (-not (Get-RefreshSkipReason)) {
-            $wait = $UploadSeconds - ([datetime]::UtcNow - (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc).TotalSeconds
+            $wait = $UploadSeconds - ([datetime]::UtcNow - (Get-SignalWritten)).TotalSeconds
             if ($wait -gt 0) { Start-Sleep -Milliseconds ([int](1000 * [Math]::Min($wait, $UploadSeconds))) }
         }
         $why = Get-RefreshSkipReason   # again: another refresh may have done it meanwhile
         if ($why) { return (Complete $true "phone's copy not refreshed ($why).") }
         $python = Find-PhonePython
         if (-not $python) { return (Complete $true "phone's copy not refreshed (no Python with pymobiledevice3).") }
-        $version = (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc   # a change from here on needs its own refresh
-        $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$(Join-Path $PSScriptRoot 'lib\Open-PhoneFiles.py')`" $FilesSeconds" (30 + $FilesSeconds)
+        $version = Get-SignalWritten   # a change from here on needs its own refresh
+        $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$PhoneScript`" $FilesSeconds" (30 + $FilesSeconds)
         $ok = $true
         switch ($r.Code) {
             0 {

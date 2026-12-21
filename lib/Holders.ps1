@@ -1,7 +1,9 @@
 # Shared by Set-RgbWebcam.ps1, Set-PcAwake.ps1 and Set-HotspotHold.ps1 (dot-sourced): holder processes,
 # locks, state files, logs and hidden helpers.
 
-$ManualPid = -1   # a hold made by hand (Set-PcAwake.ps1 -Toggle): no process, stays until dropped
+# A hold made by hand (-Toggle) has no process. Set-PcAwake.ps1 keeps it until it is dropped;
+# Set-HotspotHold.ps1 gives it an end time (untilTicks) and checks that instead of Test-HolderAlive.
+$ManualPid = -1
 # PowerShell 7 if installed, else Windows PowerShell 5.1. Only the Program Files copy, not whatever is on
 # PATH: the elevated RGB webcam tasks run it, so it must not be in a folder that needs no admin to change.
 $PowerShellExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
