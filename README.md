@@ -28,7 +28,8 @@ Clone this repo next to the projects (`<scripts root>\windows_tools`), or point
 ```
 
 It prints one `PC sleep:`, one `iPhone hotspot:` and one `RGB webcam:` line, never throws and never exits.
-`-SkipRgbWebcam <reason>` / `-SkipPcAwake <reason>` leave one of those two alone; `-Release -HolderPid 0`
+`-SkipRgbWebcam <reason>` / `-SkipPcAwake <reason>` / `-SkipHotspot <reason>` leave that one alone (the companion
+passes `-SkipHotspot` unless its phone address is `172.20.x.x`); `-Release -HolderPid 0`
 drops only holders whose process has ended. Holds are counted per process, so several sessions can
 overlap: each setting comes back when the last one ends.
 

@@ -18,6 +18,9 @@
 .PARAMETER SkipPcAwake
   Leave the sleep settings alone; the text is the reason shown.
 
+.PARAMETER SkipHotspot
+  Take no hotspot hold; the text is the reason shown, e.g. a session that does not use the hotspot.
+
 .PARAMETER Prefix
   Put before each line, e.g. '[run] '.
 
@@ -33,6 +36,7 @@ param(
     [Parameter(ParameterSetName = 'Hold')][string]$HolderName = '',
     [string]$SkipRgbWebcam = '',
     [string]$SkipPcAwake = '',
+    [string]$SkipHotspot = '',
     [string]$Prefix = ''
 )
 
@@ -42,7 +46,7 @@ if ($Hold) { $common.Hold = $true; $common.HolderName = $HolderName } else { $co
 # Hotspot first: its file still has to reach the phone through iCloud. Webcam last: switching it takes a
 # few seconds, the others are quick.
 foreach ($t in @(
-        @{ label = 'iPhone hotspot'; script = 'Set-HotspotHold.ps1'; skip = ''; extra = @{} }
+        @{ label = 'iPhone hotspot'; script = 'Set-HotspotHold.ps1'; skip = $SkipHotspot; extra = @{} }
         @{ label = 'PC sleep'; script = 'Set-PcAwake.ps1'; skip = $SkipPcAwake; extra = @{} }
         @{ label = 'RGB webcam'; script = 'Set-RgbWebcam.ps1'; skip = $SkipRgbWebcam; extra = @{ NoPrompt = $true } }
     )) {
