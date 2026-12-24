@@ -10,13 +10,15 @@
   hotspot_hold.txt, reads the file back and reports it to /saved/<text>. This PC answers to that name and
   port only while this script runs.
 
-  The same disconnect also starts the shortcut 'Reset WiFi' of ios_3d_loop_segments, which asks
+  The same disconnect also starts the shortcut 'Reset WiFi' (PhoneWifiReset.ps1), which asks
   wifiresetter-pc.local:18769 first: it gets 'no' here, so it resets nothing and shows no error.
+
+  This PC first connects to the iPhone, which often is paired but not connected (Connect-PhoneBluetooth.ps1).
 
   The phone is found by its name in this PC's Bluetooth list: $env:WINDOWS_TOOLS_PHONE_NAME, else any device
   with 'iPhone' in its name. Windows has no device type for a paired iPhone.
 
-  Exit codes: 0 saved on the phone, 1 error, 2 no iPhone connected by Bluetooth, 3 the phone did not ask,
+  Exit codes: 0 saved on the phone, 1 error, 2 no iPhone connected by Bluetooth and none could be, 3 the phone did not ask,
   4 it asked, but reported no saved value or another one. The reason is on stderr.
 #>
 param(
@@ -41,19 +43,6 @@ function Stop-With {
     exit $Code
 }
 
-# In its own process, so Bluetooth comes back on even if this one is stopped.
-function Start-BluetoothRestart {
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Restart-PcBluetooth.ps1'))) { [void]$psi.ArgumentList.Add($a) }
-    # PowerShell 7's module path breaks Windows PowerShell's own modules.
-    [void]$psi.Environment.Remove('PSModulePath')
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    [System.Diagnostics.Process]::Start($psi)
-}
-
 # The request lines waiting on -Listener, each answered with what -Answer returns for it.
 function Invoke-Requests {
     param([System.Net.Sockets.TcpListener] $Listener, [scriptblock] $Answer)
@@ -75,7 +64,12 @@ function Invoke-Requests {
     }
 }
 
-if (-not $NoBluetooth -and -not (Test-IphoneOnBluetooth)) { Stop-With 2 "$(if ($env:WINDOWS_TOOLS_PHONE_NAME) { "'$($env:WINDOWS_TOOLS_PHONE_NAME)' is not" } else { 'no iPhone' }) connected by Bluetooth" }
+if (-not $NoBluetooth) {
+    # Also when Windows lists it as connected: that connection may be one of these short ones, about to end.
+    $why = Connect-Iphone
+    if ($why -and -not (Test-IphoneOnBluetooth)) { Stop-With 2 "$(if ($env:WINDOWS_TOOLS_PHONE_NAME) { "'$($env:WINDOWS_TOOLS_PHONE_NAME)' is not" } else { 'no iPhone' }) connected by Bluetooth, and this PC could not connect: $why" }
+    Start-Sleep -Seconds 1   # let the phone register the connection; it lasts about 6 s
+}
 
 $x = @{ Asked = $null; Saved = $null; ResetAsked = $false }
 $hold = $null; $reset = $null; $names = $null; $bt = $null
@@ -117,6 +111,7 @@ try {
     if ($x.Saved -eq $Value) { exit 0 }
     if ($null -ne $x.Saved) { Stop-With 4 "the phone saved '$($x.Saved)', not $Value" }
     if ($x.Asked) { Stop-With 4 'the phone asked, but did not report a saved hold' }
+    # iOS does not start the automation again for 120 s after a run that did not finish.
     Stop-With 3 "the phone did not ask within $AskSeconds s$(if ($names.Answered[$HoldName]) { ' (it did look the name up)' })"
 } catch {
     Stop-With 1 $_.Exception.Message

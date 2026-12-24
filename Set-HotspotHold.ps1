@@ -63,6 +63,8 @@ param(
     [Parameter(ParameterSetName = 'Toggle', Mandatory)][switch]$Toggle,
     [Parameter(ParameterSetName = 'Watch', Mandatory)][switch]$Watch,
     [Parameter(ParameterSetName = 'Refresh', Mandatory)][switch]$RefreshPhone,
+    # Internal: the second try, after iOS' 120 s pause for an automation that did not finish.
+    [Parameter(ParameterSetName = 'Refresh')][switch]$Later,
     [Parameter(ParameterSetName = 'Refresh')][switch]$Background,
     # Hold: default this process. Release: 0 = only ended holders.
     [Parameter(ParameterSetName = 'Hold')]
@@ -153,16 +155,16 @@ function Write-CloudSignal {
     [IO.File]::WriteAllText($SignalFile, $Value, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText($CloudFile, $Value)
 }
-# A warning when a new hold is about to be sent and the phone is not connected by Bluetooth, else ''. Before
-# the sending, which drops Bluetooth for a moment. A hold already in force was sent (and checked) earlier.
+# A warning when a new hold is about to be sent and no iPhone is paired by Bluetooth, else ''. Not whether it is
+# connected: the sending connects by itself. A hold already in force was sent (and checked) earlier.
 function Get-PhoneWarning {
     $now = [long](Get-Date).ToString($Stamp, $Invariant)
     $has = 0L
     if ([long]::TryParse((Read-Signal), [ref]$has) -and $has -gt $now) { return '' }
     if (-not $Toggle -and -not (Get-HotspotWifiAddress)) { return '' }
-    try { if (Test-IphoneOnBluetooth) { return '' } } catch { return '' }
+    try { if (Get-IphoneAddress) { return '' } } catch { return '' }
     $who = if ($env:WINDOWS_TOOLS_PHONE_NAME) { "'$($env:WINDOWS_TOOLS_PHONE_NAME)' is not" } else { 'no iPhone is' }
-    " But $who connected by Bluetooth, so the phone only gets this when iCloud syncs. On the phone: Settings > Bluetooth > tap this PC."
+    " But $who paired with this PC by Bluetooth, so the phone only gets this when iCloud syncs. Pair it: Phone Link > iPhone."
 }
 
 function Read-State {
@@ -252,6 +254,7 @@ function Invoke-TimedExe {
 if ($RefreshPhone) {
     $lock = $null
     try {
+        if ($Later) { Start-Sleep -Seconds 125 }
         $why = Get-RefreshSkipReason
         if ($why) { return (Complete $true "nothing to send to the phone ($why).") }
         if ($Background) {
@@ -259,13 +262,13 @@ if ($RefreshPhone) {
             return (Complete $true 'sending the current hold to the phone by Bluetooth.')
         }
         # One at a time: a second one waits, then finds it done.
-        $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 90000
+        $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 120000
         if (-not $lock.Held) { throw 'another refresh is still running' }
         $why = Get-RefreshSkipReason
         if ($why) { return (Complete $true "nothing to send to the phone ($why).") }
         $version = Get-SignalWritten   # a change from here on needs its own refresh
         $value = Read-Signal
-        $r = Invoke-TimedExe $PowerShellExe "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$SendScript`" -Value $value" 80
+        $r = Invoke-TimedExe $PowerShellExe "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$SendScript`" -Value $value" 110
         if ($r.Code -eq 0) {
             [IO.File]::WriteAllText($RefreshedFile, (Get-Date -Format o))
             [IO.File]::SetLastWriteTimeUtc($RefreshedFile, $version)
@@ -278,6 +281,10 @@ if ($RefreshPhone) {
         } else {
             Write-CloudSignal $value
             $msg = "not sent by Bluetooth ($(($r.Error -split '\r?\n')[-1])); the phone gets $value when iCloud syncs."
+            if (-not $Later -and $r.Code -in 3, 4) {
+                $msg += ' Second try by Bluetooth in 2 minutes.'
+                Start-HiddenScript -Path $PSCommandPath -Arguments '-RefreshPhone -Later -Quiet'
+            }
         }
         Write-ToolLog "refresh: $msg"
         Complete $true $msg

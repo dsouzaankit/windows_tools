@@ -1,13 +1,14 @@
 # Answer to extra .local names (mDNS) for a short while, so an iPhone shortcut can use one fixed name for
-# whichever PC is asking something of it. Dot-sourced by Send-HoldByBluetooth.ps1; PowerShell 7.
+# whichever PC is asking something of it. Dot-sourced by Send-HoldByBluetooth.ps1 and
+# PhoneWifiReset.ps1; PowerShell 7.
 #
 #   $n = Open-LocalNames -Names 'hotspotholder-pc.local'
 #   while (...) { Invoke-LocalNameReplies $n }
 #   Close-LocalNames $n
 #
 # Windows answers for the PC's own name on the same port (5353, shared). Each answer goes out twice:
-# straight to the asker, and to the mDNS group.
-# From ios_3d_loop_segments windows\quest\PcMdnsName.ps1, which answers one name to one known address.
+# straight to the asker (all that reaches a phone during the EDNA fault, where broadcasts to it are lost), and to
+# the mDNS group (what an asker that did not ask for a direct answer accepts).
 
 function ConvertTo-AddressNumber {
     param([System.Net.IPAddress] $Address)
@@ -92,8 +93,9 @@ function New-LocalNameAnswer {
 }
 
 # Start answering on every Wi-Fi and Ethernet address of this PC. Throws when there is none.
+# -Peer: answer only this address.
 function Open-LocalNames {
-    param([string[]] $Names)
+    param([string[]] $Names, [string] $Peer = '')
     $group = [System.Net.IPAddress]'224.0.0.251'
     $links = @()
     $any = $null
@@ -127,18 +129,20 @@ function Open-LocalNames {
         foreach ($l in $links) { $l.Socket.Dispose() }
         throw
     }
-    [pscustomobject]@{ Names = @($Names | ForEach-Object { $_.ToLowerInvariant() }); Any = $any; Links = $links; Group = [System.Net.IPEndPoint]::new($group, 5353); Answered = @{} }
+    [pscustomobject]@{ Names = @($Names | ForEach-Object { $_.ToLowerInvariant() }); Peer = $Peer; Any = $any; Links = $links; Group = [System.Net.IPEndPoint]::new($group, 5353); Answered = @{} }
 }
 
 # Answer the queries waiting now, with this PC's address on the asker's network. Never throws.
 function Invoke-LocalNameReplies {
     param($Responder)
+    if (-not $Responder) { return }
     $buf = [byte[]]::new(9000)
     foreach ($s in @($Responder.Any) + @($Responder.Links.Socket)) {
         try {
             for ($k = 0; $k -lt 200 -and $s.Available -gt 0; $k++) {
                 $from = [System.Net.EndPoint][System.Net.IPEndPoint]::new([System.Net.IPAddress]::Any, 0)
                 $n = $s.ReceiveFrom($buf, [ref]$from)
+                if ($Responder.Peer -and $from.Address.ToString() -ne $Responder.Peer) { continue }
                 $name = Get-DnsQueryName -Packet $buf -Length $n -Names $Responder.Names
                 if (-not $name) { continue }
                 $link = $Responder.Links | Where-Object { Test-SameSubnet $_.Address $from.Address $_.Prefix } | Select-Object -First 1

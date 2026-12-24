@@ -5,7 +5,7 @@
 .DESCRIPTION
   An iPhone connected to this PC by Bluetooth sees a disconnect, which runs its automation "Bluetooth:
   this PC is disconnected", also while it is locked. Other Bluetooth devices on this PC drop out for those
-  seconds too. Used by Send-HoldByBluetooth.ps1. Same as ios_3d_loop_segments windows\quest\Restart-PcBluetooth.ps1.
+  seconds too. Used through PhoneBluetooth.ps1 (Start-BluetoothRestart).
 
   Needs Windows PowerShell 5.1 (powershell.exe): PowerShell 7 cannot load the Windows radio API.
   Bluetooth is always switched back on, also after an error. A Bluetooth that was already off is left off.

@@ -15,7 +15,8 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
 | `Invoke-SessionHolds.ps1` | What projects call: all holds for one process, at its start and end |
 | `lib\Holders.ps1` | Shared by the three tools |
-| `lib\Send-HoldByBluetooth.ps1` | Has the iPhone fetch and save the hold (`Set-HotspotHold.ps1 -RefreshPhone`); uses `lib\Restart-PcBluetooth.ps1`, `lib\LocalNames.ps1` and `lib\PhoneBluetooth.ps1` |
+| `lib\Send-HoldByBluetooth.ps1` | Has the iPhone fetch and save the hold (`Set-HotspotHold.ps1 -RefreshPhone`); uses `lib\Connect-PhoneBluetooth.ps1`, `lib\Restart-PcBluetooth.ps1`, `lib\LocalNames.ps1` and `lib\PhoneBluetooth.ps1` |
+| `lib\PhoneWifiReset.ps1` | Has the iPhone switch its Wi-Fi off and on ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)); uses the same four files |
 
 ## Use from a project
 
@@ -194,25 +195,29 @@ For workflows and the companion, a hidden watcher (`-Watch`, started by the hold
 
 **How it reaches the phone:** by Bluetooth (`lib\Send-HoldByBluetooth.ps1`), in about 20 s, also while the
 phone is locked and without the cable. After every change (hold, renewal about once an hour, toggle, back to
-`0`) the PC switches its own Bluetooth off for 6 s and on again. The iPhone's automation for that disconnect
+`0`) the PC connects to the phone by Bluetooth, then switches its own Bluetooth off for 6 s and on again. The iPhone's automation for that disconnect
 runs `Save Hotspot Hold`, which fetches the value from `http://hotspotholder-pc.local:18770/hold`, saves it as
 `hotspot_hold.txt` and reports back what it saved.
 
 - The PC answers to that name and port only during those seconds. Any other disconnect (out of range, PC
   asleep) changes nothing; the shortcut then stops with a "could not connect" message.
 - This PC's other Bluetooth devices drop out for those 6 s.
-- It needs the iPhone paired and connected (Phone Link; **Settings > Bluetooth** shows the PC as *Connected*;
-  a phone without *iPhone* in its name: put its name in `$env:WINDOWS_TOOLS_PHONE_NAME`),
-  the phone on the PC's network (its hotspot counts), and PowerShell 7 with its inbound firewall rule.
-- **Phone not connected when a new hold starts** (workflow, companion or toggle): the `iPhone hotspot:` line
-  says so and what to tap. It only warns; it does not restart Bluetooth. Not checked while the PC is off the
+- iOS can skip the automation for 2 minutes after a run, mostly one that did not finish (its log:
+  `rate-limiting with timeout=120 ... unfinished attempts in run history`, seen 2026-12-25). So a delivery the
+  phone did not answer or confirm is tried once more after 2 minutes, for example after switching a hold on
+  and off quickly.
+- It needs the iPhone paired (Phone Link), near the PC and with Bluetooth on. It need not be connected: the PC
+  connects by itself (`lib\Connect-PhoneBluetooth.ps1`), for about 6 s, then the iPhone closes the unused
+  connection. So **Settings > Bluetooth** may show the PC as *Not Connected* in between; that is fine. (A phone without *iPhone* in its name: put its name in `$env:WINDOWS_TOOLS_PHONE_NAME`.)
+- It also needs the phone on the PC's network (its hotspot counts), and PowerShell 7 with its inbound firewall rule.
+- **No iPhone paired when a new hold starts** (workflow, companion or toggle): the `iPhone hotspot:` line
+  says so. Whether the phone is in reach only shows at the delivery: see the log. Not checked while the PC is off the
   hotspot, so nothing is said when it joins later: see the log.
 - **Not possible or not confirmed within 45 s:** the PC writes the file in its own iCloud Drive instead. The
   phone gets it whenever iOS syncs; unplugged before that, it goes by the old value. A session that ends tries
   Bluetooth a second time at the end of its cleanup (`-RefreshPhone`).
-- The same disconnect starts `Reset WiFi` of
-  [ios_3d_loop_segments](https://github.com/dsouzaankit/ios_3d_loop_segments), if that is set up. It gets `no`
-  from this PC, so it resets nothing.
+- The same disconnect starts `Reset WiFi` ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)), if that is set up. It gets
+  `no` from this PC, so it resets nothing.
 
 Tested 2026-12-24 with the PC on the phone's hotspot: a hold and the `0` after it were each saved on the phone
 19 to 30 s after the change. Unplugged during the hold, Hotspot stayed on; unplugged after the `0`, it turned
@@ -277,3 +282,33 @@ shortcut is no longer needed.
 
 Debugging the shortcut itself (show its variables, common causes, read a shared link on the PC):
 [env_setup/ios_shortcuts](https://github.com/dsouzaankit/ios_env_setup/blob/main/ios_shortcuts/README.md).
+
+## iPhone Wi-Fi reset
+
+For an iPhone that other devices on the same Wi-Fi cannot reach any more (seen on the `EDNA` router): the PC has
+the phone switch its Wi-Fi off and on, over Bluetooth, also while it is locked. Not for the phone's own hotspot.
+Moved here from ios_3d_loop_segments, which keeps only the Quest side.
+
+```powershell
+. <windows_tools>\lib\PhoneWifiReset.ps1    # PowerShell 7
+Invoke-PhoneWifiReset -PhoneHost 192.168.10.39 -TestBack { Test-Connection 192.168.10.39 -Count 1 -Quiet }
+```
+
+1. Connects to the paired iPhone, then switches this PC's Bluetooth off for 6 s and on again (other Bluetooth
+   devices drop out too).
+2. The iPhone's automation for that disconnect runs `Reset WiFi`, which asks
+   `http://wifiresetter-pc.local:18769/wifi-reset`. The PC answers `yes` once, only to `-PhoneHost` and only during a
+   reset. The phone's Wi-Fi is then off for about 5-20 s.
+3. `-TestBack` is asked from 8 s later, for up to 60 s, until it returns `$true`. The function returns `$true` then, else
+   `$false`; `-Log` gets each line, the last one says why not.
+
+The phone is found by `-PhoneName`, else `$env:WINDOWS_TOOLS_PHONE_NAME`, else any iPhone. `Confirm-PhoneBluetooth
+-PairedOnly` only checks that it is paired.
+
+| Used by | When |
+|---|---|
+| ios_3d_loop_segments PC companion | **Open on Quest** fails and the Quest gets no answer from the phone (`windows\quest\PhoneWifiReset.ps1`) |
+| 3d_playlist_local, global_rand_3d_playlist | The phone page a workflow opens at start fails the same way (through the companion's open script) |
+
+iPhone setup (once: pairing, the `Reset WiFi` shortcut, its Bluetooth automation) and what the log lines mean:
+[ios_3d_loop_segments, *Automatic phone Wi-Fi reset*](https://github.com/dsouzaankit/ios_3d_loop_segments/blob/main/windows/quest/README.md#automatic-phone-wi-fi-reset).
