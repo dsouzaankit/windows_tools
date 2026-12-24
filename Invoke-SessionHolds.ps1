@@ -43,7 +43,7 @@ param(
 $common = @{ HolderPid = $HolderPid; PassThru = $true; Quiet = $true }
 if ($Hold) { $common.Hold = $true; $common.HolderName = $HolderName } else { $common.Release = $true }
 
-# Hotspot first: its file still has to reach the phone through iCloud. Webcam last: switching it takes a
+# Hotspot first: its value still has to reach the phone (Bluetooth, else iCloud). Webcam last: switching it takes a
 # few seconds, the others are quick.
 foreach ($t in @(
         @{ label = 'iPhone hotspot'; script = 'Set-HotspotHold.ps1'; skip = $SkipHotspot; extra = @{} }
