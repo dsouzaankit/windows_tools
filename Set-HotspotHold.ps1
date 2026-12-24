@@ -6,7 +6,7 @@
 
 .DESCRIPTION
   Shared by the playlist workflows and the Loop Segments PC companion (Invoke-SessionHolds.ps1). The
-  signal is one small text file in the iCloud Drive folder of the Shortcuts app, hotspot_hold.txt:
+  signal is one small text file in the phone's Shortcuts folder (iCloud Drive), hotspot_hold.txt:
     0              no hold: the phone's unplug automation turns Hotspot off as usual
     yyyyMMddHHmm   leave Hotspot on until then (local time, e.g. 202612192340)
   The automation compares that number with the current time in the same format (README.md).
@@ -14,43 +14,39 @@
     -Hold    -HolderPid <pid>  records that process as a holder and starts a hidden watcher (-Watch).
     -Release -HolderPid <pid>  drops that holder; when none is left the file goes back to 0 at once.
   The watcher checks every few seconds. While a holder runs and the Wi-Fi has a 172.20.10.x address it
-  keeps the time 40 to 60 minutes ahead, so a hotspot joined long after the hold counts too. It writes 0
+  keeps the time 30 to 90 minutes ahead, so a hotspot joined long after the hold counts too. It writes 0
   when the last holder ends (also a crash or closed window), or after 60 s off the hotspot. If the PC
   dies or iCloud stops syncing, the time simply passes.
 
-  By hand (-Toggle) the time is set once, 60 minutes ahead, whether or not the Wi-Fi is on the hotspot.
+  By hand (-Toggle) the time is set once, 90 minutes ahead, whether or not the Wi-Fi is on the hotspot.
 
   For the other holders only the Wi-Fi counts, not the USB tether: the tether ends with the cable anyway.
 
-  The phone reads its own iCloud copy, which lags behind this file. So a session that is ending releases
-  its hold as the first step of its cleanup, not the last (Invoke-SessionHolds.ps1 -Release later is a no-op here).
-  Every change of the file also opens Files on the USB iPhone for a moment (-RefreshPhone, hidden), which
-  makes iOS fetch it. Only -Release leaves that to the session, which runs it at the end of its cleanup.
-
+  Every change goes to the phone by Bluetooth (-RefreshPhone, hidden; lib\Send-HoldByBluetooth.ps1): the
+  phone fetches the value from this PC and saves the file itself, also while it is locked. Only when that
+  does not work this PC writes the file in its own iCloud Drive, and the phone gets it whenever iOS syncs.
+  A session that is ending releases its hold as the first step of its cleanup, not the last
+  (Invoke-SessionHolds.ps1 -Release later is a no-op here), and runs -RefreshPhone at the end: a second try.
   Hold / Release never throw and never call exit (safe in-process, 5.1 or 7).
   File: %USERPROFILE%\iCloudDrive\iCloud~is~workflow~my~workflows\hotspot_hold.txt, or
-  $env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE. State: %TEMP%\windows-tools-hotspot-hold.json;
-  log: %TEMP%\windows-tools-hotspot-hold.log.
+  $env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE. Current value: %TEMP%\windows-tools-hotspot-hold.txt; state: .json;
+  log: .log.
 
 .PARAMETER AllSessions
   With -Release: drop the hold of every workflow and companion, for a "stop everything" that is about to
   end them all. A hold made with -Toggle stays.
 
 .PARAMETER Toggle
-  By hand, with nothing else running: hold for 60 minutes, not renewed; toggle again to end it sooner.
+  By hand, with nothing else running: hold for 90 minutes, not renewed; toggle again to end it sooner.
   It is a hold of its own, so a workflow or companion ending does not end it, and toggling it off leaves theirs in
   place. Toggle-HotspotHold.cmd / .ps1 next to this script run it and wait for Enter.
 
 .PARAMETER RefreshPhone
-  When the file changed in the last 12 hours, open the Files app on the USB iPhone for -FilesSeconds, then
-  go back to the app that was in front (or the Home Screen). Opening Files makes iOS fetch the file from
-  iCloud before the cable comes out. Once per change. Runs by itself after a change; a session calls it at
-  the end of its cleanup. Needs the cable, an unlocked phone and a Python with pymobiledevice3
-  (lib\Open-PhoneFiles.py); without one of them it is skipped until the next change or session end.
-  Locked: a hidden process (-AfterUnlock) waits for the unlock and then does it. It ends when the cable
-  comes out, or 60 minutes after the file last changed: the phone's old hold has then passed anyway.
+  When the value changed in the last 12 hours and the phone has not saved it yet, send it by Bluetooth, else
+  leave it to iCloud. Runs by itself after a change; a session calls it again at the end of its cleanup.
+  This PC's other Bluetooth devices drop out for about 6 s. Needs the iPhone connected to this PC by
+  Bluetooth and PowerShell 7 (its firewall rule lets the phone in).
   -Background: return at once and do it in a hidden process (result in the log).
-
 .PARAMETER Status
   Show the file, the holders and whether the Wi-Fi is on the hotspot (the default).
 
@@ -68,9 +64,6 @@ param(
     [Parameter(ParameterSetName = 'Watch', Mandatory)][switch]$Watch,
     [Parameter(ParameterSetName = 'Refresh', Mandatory)][switch]$RefreshPhone,
     [Parameter(ParameterSetName = 'Refresh')][switch]$Background,
-    [Parameter(ParameterSetName = 'Refresh')][switch]$AfterUnlock,
-    [Parameter(ParameterSetName = 'Refresh')][switch]$NoUnlockWait,   # for the -AfterUnlock process itself
-    [Parameter(ParameterSetName = 'Refresh')][ValidateRange(1, 60)][int]$FilesSeconds = 6,
     # Hold: default this process. Release: 0 = only ended holders.
     [Parameter(ParameterSetName = 'Hold')]
     [Parameter(ParameterSetName = 'Release')][int]$HolderPid = 0,
@@ -86,14 +79,15 @@ $ToolName = Split-Path -Leaf $PSCommandPath
 $LockName = 'Local\WindowsToolsHotspotHold'
 $StateFile = Join-Path $env:TEMP 'windows-tools-hotspot-hold.json'
 $LogFile = Join-Path $env:TEMP 'windows-tools-hotspot-hold.log'
+$ValueFile = Join-Path $env:TEMP 'windows-tools-hotspot-hold.txt'   # what the phone should have
 $SignalFile = if ($env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE) { $env:WINDOWS_TOOLS_HOTSPOT_HOLD_FILE }
 else { Join-Path $env:USERPROFILE 'iCloudDrive\iCloud~is~workflow~my~workflows\hotspot_hold.txt' }
-$LeaseMinutes = 60      # how far ahead the time is set
-$RenewMinutes = 40      # set again once less than this is left (few iCloud uploads)
+$LeaseMinutes = 90      # how far ahead the time is set
+$RenewMinutes = 30      # set again once less than this is left (each time Bluetooth drops for a moment)
 $OffGraceSeconds = 60   # a short Wi-Fi drop does not end the hold
-$RefreshedFile = Join-Path $env:TEMP 'windows-tools-hotspot-refreshed.txt'   # its time = that of the file version the phone last got
-$UploadSeconds = 15     # -RefreshPhone gives iCloud this long to upload the file first
-$PhoneScript = Join-Path $PSScriptRoot 'lib\Open-PhoneFiles.py'
+$RefreshedFile = Join-Path $env:TEMP 'windows-tools-hotspot-refreshed.txt'   # its time = that of the value the phone last saved
+$CloudFile = Join-Path $env:TEMP 'windows-tools-hotspot-cloud.txt'   # there = this PC wrote the iCloud copy last, not the phone
+$SendScript = Join-Path $PSScriptRoot 'lib\Send-HoldByBluetooth.ps1'
 $Stamp = 'yyyyMMddHHmm'
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
@@ -124,28 +118,40 @@ function Select-LiveHolder {
     }
 }
 
-# When the hold file last changed (UTC). Throws when it is missing.
+# When the value last changed (UTC). Throws when there is none.
 function Get-SignalWritten {
-    (Get-Item -LiteralPath $SignalFile).LastWriteTimeUtc
+    (Get-Item -LiteralPath $ValueFile).LastWriteTimeUtc
 }
 
+# The current value. %TEMP% emptied: what the phone's file says.
 function Read-Signal {
-    try { ([IO.File]::ReadAllText($SignalFile)).Trim() } catch { '' }
+    foreach ($f in $ValueFile, $SignalFile) {
+        try { return ([IO.File]::ReadAllText($f)).Trim() } catch {}
+    }
+    ''
 }
 
-# In place (no temp file + rename), so iCloud keeps seeing the same file. Only when it changes.
+# Only when it changes. The phone gets it from a hidden -RefreshPhone.
 function Write-Signal {
     param([string] $Value, [string] $Why)
     if ((Read-Signal) -eq $Value) { return }
-    [IO.File]::WriteAllText($SignalFile, $Value, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($ValueFile, $Value, [Text.Encoding]::ASCII)
     Write-ToolLog "$Value ($Why)"
-    # A session that releases its hold runs -RefreshPhone itself, after the USB steps of its cleanup.
-    if (-not $Release) {
-        try { Start-HiddenScript -Path $PSCommandPath -Arguments '-RefreshPhone -Quiet' }
-        catch { Write-ToolLog "refresh not started: $($_.Exception.Message)" }
+    try { Start-HiddenScript -Path $PSCommandPath -Arguments '-RefreshPhone -Quiet' }
+    catch {
+        Write-ToolLog "refresh not started: $($_.Exception.Message)"
+        Write-CloudSignal $Value
     }
 }
 
+# This PC's iCloud copy, only when the phone did not save the value itself. In place (no temp file +
+# rename), so iCloud keeps seeing the same file. Also when it already says so here: the phone's own save may
+# not have arrived yet.
+function Write-CloudSignal {
+    param([string] $Value)
+    [IO.File]::WriteAllText($SignalFile, $Value, [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($CloudFile, $Value)
+}
 function Read-State {
     $st = [pscustomobject]@{ holders = @(); lastOnTicks = 0L }
     try {
@@ -204,10 +210,10 @@ function Complete {
 
 # Why -RefreshPhone has nothing to do, or ''.
 function Get-RefreshSkipReason {
-    if (-not (Read-Signal)) { return 'no hold file' }
+    if (-not (Test-Path -LiteralPath $ValueFile)) { return 'no change yet' }
     $written = Get-SignalWritten
-    if ($written -lt [datetime]::UtcNow.AddHours(-12)) { return 'no recent change' }
     if ((Test-Path -LiteralPath $RefreshedFile) -and (Get-Item -LiteralPath $RefreshedFile).LastWriteTimeUtc -ge $written) { return 'already done' }
+    if ($written -lt [datetime]::UtcNow.AddHours(-12)) { return 'no recent change' }
     ''
 }
 
@@ -230,91 +236,44 @@ function Invoke-TimedExe {
     [pscustomobject]@{ Code = $p.ExitCode; Error = $err.Result.Trim() }
 }
 
-# A Python that has pymobiledevice3: Exe and the arguments before the script, or $null.
-function Find-PhonePython {
-    $c = @()
-    $py = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($py) { foreach ($v in '3.12', '3.11', '3.10', '3.9', '3.13') { $c += [pscustomobject]@{ Exe = $py.Source; Prefix = "-$v " } } }
-    $python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($python) { $c += [pscustomobject]@{ Exe = $python.Source; Prefix = '' } }
-    foreach ($x in $c) {
-        $r = Invoke-TimedExe $x.Exe "$($x.Prefix)-c `"import importlib.util as u,sys; sys.exit(0 if u.find_spec('pymobiledevice3') else 9)`"" 20
-        if ($r.Code -eq 0) { return $x }
-    }
-}
-
-# Started by a refresh that a locked phone refused. One at a time; a later change only extends the wait.
-if ($AfterUnlock) {
-    $waiter = Enter-Mutex -Name 'Local\WindowsToolsHotspotUnlockWait' -TimeoutMs 0
-    try {
-        if (-not $waiter.Held) { return }
-        $python = Find-PhonePython
-        if (-not $python) { return }
-        Write-ToolLog 'refresh: waiting for the phone to be unlocked'
-        $tries = 0
-        while (-not (Get-RefreshSkipReason)) {
-            $left = [int]($LeaseMinutes * 60 - ([datetime]::UtcNow - (Get-SignalWritten)).TotalSeconds)
-            if ($left -lt 5) { Write-ToolLog 'refresh: the phone was not unlocked in time'; break }
-            $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$PhoneScript`" --wait-unlock $left" ($left + 30)
-            if ($r.Code -eq 5) { continue }   # the file may have changed meanwhile
-            if ($r.Code -ne 0) { Write-ToolLog "refresh: stopped waiting for the unlock (no iPhone on USB). $($r.Error)"; break }
-            if (++$tries -gt 5) { Write-ToolLog 'refresh: gave up, the phone keeps refusing Files'; break }
-            & $PSCommandPath -RefreshPhone -NoUnlockWait -Quiet -FilesSeconds $FilesSeconds 3>$null
-        }
-    } catch { Write-ToolLog "unlock wait failed: $($_.Exception.Message)" }
-    finally { Exit-Mutex $waiter }
-    return
-}
-
 if ($RefreshPhone) {
     $lock = $null
     try {
         $why = Get-RefreshSkipReason
-        if ($why) { return (Complete $true "phone's copy not refreshed ($why).") }
+        if ($why) { return (Complete $true "nothing to send to the phone ($why).") }
         if ($Background) {
-            Start-HiddenScript -Path $PSCommandPath -Arguments "-RefreshPhone -Quiet -FilesSeconds $FilesSeconds"
-            return (Complete $true 'opening Files on the phone shortly, so iCloud brings it the current hold.')
+            Start-HiddenScript -Path $PSCommandPath -Arguments '-RefreshPhone -Quiet'
+            return (Complete $true 'sending the current hold to the phone by Bluetooth.')
         }
         # One at a time: a second one waits, then finds it done.
         $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 90000
         if (-not $lock.Held) { throw 'another refresh is still running' }
-        if (-not (Get-RefreshSkipReason)) {
-            $wait = $UploadSeconds - ([datetime]::UtcNow - (Get-SignalWritten)).TotalSeconds
-            if ($wait -gt 0) { Start-Sleep -Milliseconds ([int](1000 * [Math]::Min($wait, $UploadSeconds))) }
-        }
-        $why = Get-RefreshSkipReason   # again: another refresh may have done it meanwhile
-        if ($why) { return (Complete $true "phone's copy not refreshed ($why).") }
-        $python = Find-PhonePython
-        if (-not $python) { return (Complete $true "phone's copy not refreshed (no Python with pymobiledevice3).") }
+        $why = Get-RefreshSkipReason
+        if ($why) { return (Complete $true "nothing to send to the phone ($why).") }
         $version = Get-SignalWritten   # a change from here on needs its own refresh
-        $r = Invoke-TimedExe $python.Exe "$($python.Prefix)`"$PhoneScript`" $FilesSeconds" (30 + $FilesSeconds)
-        $ok = $true
-        switch ($r.Code) {
-            0 {
-                [IO.File]::WriteAllText($RefreshedFile, (Get-Date -Format o))
-                [IO.File]::SetLastWriteTimeUtc($RefreshedFile, $version)
-                $msg = "Files was open on the phone for $FilesSeconds s, so iCloud brings it $(Read-Signal)."
+        $value = Read-Signal
+        $r = Invoke-TimedExe $PowerShellExe "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$SendScript`" -Value $value" 80
+        if ($r.Code -eq 0) {
+            [IO.File]::WriteAllText($RefreshedFile, (Get-Date -Format o))
+            [IO.File]::SetLastWriteTimeUtc($RefreshedFile, $version)
+            # An older value this PC gave iCloud may still be on its way: do not let it replace the phone's.
+            if (Test-Path -LiteralPath $CloudFile) {
+                Write-CloudSignal $value
+                Remove-Item -LiteralPath $CloudFile -Force
             }
-            2 { $msg = "phone's copy not refreshed (no iPhone on USB)." }
-            3 {
-                $msg = 'the phone did not open Files (locked?)'
-                if ($NoUnlockWait) { $msg += '.' }
-                else {
-                    $msg += '; it opens once the phone is unlocked.'
-                    Start-HiddenScript -Path $PSCommandPath -Arguments "-RefreshPhone -AfterUnlock -Quiet -FilesSeconds $FilesSeconds"
-                }
-            }
-            default { $ok = $false; $msg = "Files did not open on the phone ($(($r.Error -split '\r?\n')[-1]))." }
+            $msg = "the phone saved $value."
+        } else {
+            Write-CloudSignal $value
+            $msg = "not sent by Bluetooth ($(($r.Error -split '\r?\n')[-1])); the phone gets $value when iCloud syncs."
         }
         Write-ToolLog "refresh: $msg"
-        Complete $ok $msg
+        Complete $true $msg
     } catch {
         Write-ToolLog "refresh failed: $($_.Exception.Message)"
         Complete $false "phone refresh failed ($($_.Exception.Message))."
     } finally { Exit-Mutex $lock }
     return
 }
-
 if ($Watch) {
     $watcher = Enter-Mutex -Name 'Local\WindowsToolsHotspotHoldWatcher' -TimeoutMs 0
     if (-not $watcher.Held) { Exit-Mutex $watcher; return }
@@ -380,7 +339,9 @@ if ($Hold -or $Release -or $Toggle) {
 $sig = Read-Signal
 $ip = Get-HotspotWifiAddress
 $live = @(Select-LiveHolder (Read-State).holders)
+$sent = -not (Test-Path -LiteralPath $ValueFile) -or (Get-RefreshSkipReason) -eq 'already done'
 Write-Host "File:    $SignalFile"
 Write-Host "Says:    $(if (-not $sig) { 'missing or empty (no hold)' } elseif ($sig -eq '0') { '0 (no hold)' } else { "$sig (leave Hotspot on until then)" })"
+Write-Host "Phone:   $(if ($sent) { 'has it' } else { 'has not confirmed it (iCloud brings it)' })"
 Write-Host "Wi-Fi:   $(if ($ip) { "on the iPhone hotspot ($ip)" } else { 'not on an iPhone hotspot' })"
 Write-Host "Holders: $(if ($live) { Format-Holders $live } else { 'none' })"

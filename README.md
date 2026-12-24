@@ -8,14 +8,14 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 |---|---|
 | `Toggle-RgbWebcam.cmd` | Double-click: RGB webcam off / on |
 | `Toggle-PcAwake.cmd` (`.ps1`) | Double-click: laptop stays awake with the lid closed or idle / normal sleep |
-| `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged, for 60 minutes / normal |
+| `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged, for 90 minutes / normal |
 | `Toggle-WifiWithWired.ps1` | Right-click > Run with PowerShell: Wi-Fi may stay connected next to a wired connection (the iPhone's USB tether) / Windows' default |
 | `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
 | `Set-PcAwake.ps1` | The sleep tool, with holds |
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
 | `Invoke-SessionHolds.ps1` | What projects call: all holds for one process, at its start and end |
 | `lib\Holders.ps1` | Shared by the three tools |
-| `lib\Open-PhoneFiles.py` | Opens Files on the iPhone for a few seconds (`Set-HotspotHold.ps1 -RefreshPhone`) |
+| `lib\Send-HoldByBluetooth.ps1` | Has the iPhone fetch and save the hold (`Set-HotspotHold.ps1 -RefreshPhone`); uses `lib\Restart-PcBluetooth.ps1` and `lib\LocalNames.ps1` |
 
 ## Use from a project
 
@@ -178,45 +178,47 @@ in the iCloud Drive folder of the Shortcuts app:
 
 **By hand: double-click `Toggle-HotspotHold.cmd`** (or right-click `Toggle-HotspotHold.ps1` > Run with
 PowerShell). Nothing else has to be running, and the PC need not be on the hotspot. The first click
-holds for 60 minutes and then ends by itself (not renewed); a second click within that time ends it
+holds for 90 minutes and then ends by itself (not renewed); a second click within that time ends it
 sooner. A workflow or the companion that still runs keeps its own hold either way, and one that ends
-leaves yours in place: the file then says when your 60 minutes end. It shows the result and waits for
+leaves yours in place: the file then says when your 90 minutes end. It shows the result and waits for
 Enter.
 
 For workflows and the companion, a hidden watcher (`-Watch`, started by the hold) checks every 5 s:
 
-- Wi-Fi on the hotspot (`172.20.10.x`), also when it joins long after the hold: the time is kept 40 to
-  60 minutes ahead.
+- Wi-Fi on the hotspot (`172.20.10.x`), also when it joins long after the hold: the time is kept 30 to
+  90 minutes ahead.
 - Last holder released, crashed or closed: `0`. Off the hotspot for 60 s: `0`.
-- A session that ends releases its hold as the first step of its cleanup, so iCloud has the rest of the
-  cleanup to bring the `0` to the phone. Unplugged before it arrives, the phone still leaves Hotspot on.
-- PC dead or iCloud not syncing: the time passes by itself, within an hour.
+- A session that ends releases its hold as the first step of its cleanup, so the `0` is on the phone
+  before you unplug it. Unplugged before it arrives, the phone still leaves Hotspot on.
+- PC dead or nothing reaching the phone: the time passes by itself, within 90 minutes.
 
-**The phone's copy:** iOS may fetch a change late, but opening the Files app makes it look. So after every
-change of the file (hold, renewal about every 20 minutes, toggle, back to `0`) the script runs itself hidden as
-`-RefreshPhone`: it opens Files on the iPhone for 6 s over USB, then goes back to the app that was in front, or
-to the Home Screen.
+**How it reaches the phone:** by Bluetooth (`lib\Send-HoldByBluetooth.ps1`), in about 20 s, also while the
+phone is locked and without the cable. After every change (hold, renewal about once an hour, toggle, back to
+`0`) the PC switches its own Bluetooth off for 6 s and on again. The iPhone's automation for that disconnect
+runs `Save Hotspot Hold`, which fetches the value from `http://hotspotholder-pc.local:18770/hold`, saves it as
+`hotspot_hold.txt` and reports back what it saved.
 
-- Once per change, at least 15 s after it was written (iCloud uploads it first).
-- A released hold (`-Release`) is the exception: the ending session calls `-RefreshPhone` at the end of its own
-  cleanup, so Files does not get in the way of its USB steps. The companion waits for it; the playlist
-  workflows use `-Background`.
-- The app in front is covered for those seconds, which can pause a video. If you open another app meanwhile,
-  that one stays.
-- It needs the cable in, the phone unlocked with Developer Mode on, and a Python (3.9 to 3.13) with
-  `pymobiledevice3`; otherwise it is skipped.
-- Phone locked (it refuses to open Files): a hidden process follows the phone's live log over USB and opens
-  Files right after the unlock. The session does not wait for it. It ends when the cable comes out, or 60
-  minutes after the file last changed: the phone's old hold has passed by then anyway. Keep the cable in for
-  about 15 s after unlocking.
-- Killing iCloud Drive's sync daemon (`bird`) over USB is no way around the lock: on a locked phone it stayed
-  stopped for minutes. Killed together with `fileproviderd` both restarted in 2 s, but no fetch was seen.
-- Phone not answering: stopped after 36 s. The phone then gets the file whenever iOS next syncs, or at the next
-  change or session end. The result is in the log (`refresh:`).
+- The PC answers to that name and port only during those seconds. Any other disconnect (out of range, PC
+  asleep) changes nothing; the shortcut then stops with a "could not connect" message.
+- This PC's other Bluetooth devices drop out for those 6 s.
+- It needs the iPhone paired and connected (Phone Link; **Settings > Bluetooth** shows the PC as *Connected*;
+  a phone without *iPhone* in its name: put its name in `$env:WINDOWS_TOOLS_PHONE_NAME`),
+  the phone on the PC's network (its hotspot counts), and PowerShell 7 with its inbound firewall rule.
+- **Not possible or not confirmed within 45 s:** the PC writes the file in its own iCloud Drive instead. The
+  phone gets it whenever iOS syncs; unplugged before that, it goes by the old value. A session that ends tries
+  Bluetooth a second time at the end of its cleanup (`-RefreshPhone`).
+- The same disconnect starts `Reset WiFi` of
+  [ios_3d_loop_segments](https://github.com/dsouzaankit/ios_3d_loop_segments), if that is set up. It gets `no`
+  from this PC, so it resets nothing.
+
+Tested 2026-12-24 with the PC on the phone's hotspot: a hold and the `0` after it were each saved on the phone
+24 to 30 s after the change. An earlier test shortcut also worked with the phone locked for a minute, on the
+hotspot and on Wi-Fi. Not tested yet: unplugging the cable with a hold delivered this way, and a whole session
+with its hourly renewal.
 
 The USB tether alone does not count, since it ends with the cable. The file only answers the moment of
 unplugging: when the last session ends with the phone already unplugged, nothing turns Hotspot off.
-State and log: `%TEMP%\windows-tools-hotspot-hold.json` / `.log`. `.\Set-HotspotHold.ps1` shows the status.
+Current value, state and log: `%TEMP%\windows-tools-hotspot-hold.txt` / `.json` / `.log`. `.\Set-HotspotHold.ps1` shows the status.
 
 ### On the iPhone (once)
 
@@ -234,14 +236,31 @@ and tap **Add Shortcut**. Or build it by hand, as a new shortcut named `Hotspot 
    **Set Personal Hotspot** Off.
 
 Run it once by hand and choose **Always Allow**. Then make the **Charger** > **Is Disconnected**
-automation run this shortcut. Only that automation runs it: no PC script does. The older plain `Hotspot Off`
+automation run this shortcut.
+
+Then a second shortcut, named `Save Hotspot Hold`:
+
+1. **Get Contents of URL**: `http://hotspotholder-pc.local:18770/hold`
+2. **Get Text from Input**: *Contents of URL*.
+3. **Save File**: the *Text*; **Ask Where to Save** off, folder **Shortcuts**, path `hotspot_hold.txt`,
+   **Overwrite If File Exists** on.
+4. **Get File from Folder**: folder **Shortcuts**, path `hotspot_hold.txt`.
+5. **Get Text from Input**: that *File*.
+6. **Get Contents of URL**: `http://hotspotholder-pc.local:18770/saved/` followed directly by the *Text* of
+   step 5. This tells the PC what was saved; without it the PC falls back to iCloud every time.
+
+**Automation** > **Bluetooth** > this PC > **Is Disconnected** only > **Run Immediately** > run
+`Save Hotspot Hold`. Each further PC needs its own pairing and automation, not another shortcut. Without
+this second shortcut the hold still works, at iCloud's pace.
+
+About `Hotspot Off Unless Held`: Only that automation runs it: no PC script does. The older plain `Hotspot Off`
 shortcut is no longer needed.
 
 ### If the shortcut does the wrong thing
 
 1. **What the PC wrote, and when:** `%TEMP%\windows-tools-hotspot-hold.log`.
 2. **What the phone has:** open `hotspot_hold.txt` in Files > iCloud Drive > Shortcuts. An older value means
-   iCloud has not brought the new one yet.
+   neither Bluetooth nor iCloud has brought the new one yet: see the `refresh:` line in that log.
 3. **Test both ways**, with no hold running on the PC: `0` turns Hotspot off, a time later today leaves it
    on. Then put `0` back.
 
