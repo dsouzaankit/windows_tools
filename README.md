@@ -15,7 +15,7 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
 | `Invoke-SessionHolds.ps1` | What projects call: all holds for one process, at its start and end |
 | `lib\Holders.ps1` | Shared by the three tools |
-| `lib\Send-HoldByBluetooth.ps1` | Has the iPhone fetch and save the hold (`Set-HotspotHold.ps1 -RefreshPhone`); uses `lib\Restart-PcBluetooth.ps1` and `lib\LocalNames.ps1` |
+| `lib\Send-HoldByBluetooth.ps1` | Has the iPhone fetch and save the hold (`Set-HotspotHold.ps1 -RefreshPhone`); uses `lib\Restart-PcBluetooth.ps1`, `lib\LocalNames.ps1` and `lib\PhoneBluetooth.ps1` |
 
 ## Use from a project
 
@@ -204,6 +204,9 @@ runs `Save Hotspot Hold`, which fetches the value from `http://hotspotholder-pc.
 - It needs the iPhone paired and connected (Phone Link; **Settings > Bluetooth** shows the PC as *Connected*;
   a phone without *iPhone* in its name: put its name in `$env:WINDOWS_TOOLS_PHONE_NAME`),
   the phone on the PC's network (its hotspot counts), and PowerShell 7 with its inbound firewall rule.
+- **Phone not connected when a new hold starts** (workflow, companion or toggle): the `iPhone hotspot:` line
+  says so and what to tap. It only warns; it does not restart Bluetooth. Not checked while the PC is off the
+  hotspot, so nothing is said when it joins later: see the log.
 - **Not possible or not confirmed within 45 s:** the PC writes the file in its own iCloud Drive instead. The
   phone gets it whenever iOS syncs; unplugged before that, it goes by the old value. A session that ends tries
   Bluetooth a second time at the end of its cleanup (`-RefreshPhone`).

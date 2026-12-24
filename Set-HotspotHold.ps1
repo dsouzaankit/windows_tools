@@ -75,6 +75,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\Holders.ps1')
+. (Join-Path $PSScriptRoot 'lib\PhoneBluetooth.ps1')
 $ToolName = Split-Path -Leaf $PSCommandPath
 $LockName = 'Local\WindowsToolsHotspotHold'
 $StateFile = Join-Path $env:TEMP 'windows-tools-hotspot-hold.json'
@@ -152,6 +153,18 @@ function Write-CloudSignal {
     [IO.File]::WriteAllText($SignalFile, $Value, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText($CloudFile, $Value)
 }
+# A warning when a new hold is about to be sent and the phone is not connected by Bluetooth, else ''. Before
+# the sending, which drops Bluetooth for a moment. A hold already in force was sent (and checked) earlier.
+function Get-PhoneWarning {
+    $now = [long](Get-Date).ToString($Stamp, $Invariant)
+    $has = 0L
+    if ([long]::TryParse((Read-Signal), [ref]$has) -and $has -gt $now) { return '' }
+    if (-not $Toggle -and -not (Get-HotspotWifiAddress)) { return '' }
+    try { if (Test-IphoneOnBluetooth) { return '' } } catch { return '' }
+    $who = if ($env:WINDOWS_TOOLS_PHONE_NAME) { "'$($env:WINDOWS_TOOLS_PHONE_NAME)' is not" } else { 'no iPhone is' }
+    " But $who connected by Bluetooth, so the phone only gets this when iCloud syncs. On the phone: Settings > Bluetooth > tap this PC."
+}
+
 function Read-State {
     $st = [pscustomobject]@{ holders = @(); lastOnTicks = 0L }
     try {
@@ -321,12 +334,13 @@ if ($Hold -or $Release -or $Toggle) {
             $st.holders = @($st.holders) + $holder
             # Saved before the first write, so the watcher has the holder even if iCloud's folder is busy now.
             Write-State $st
+            $warning = Get-PhoneWarning
             # A second watcher sees the first one's mutex and ends.
             Start-HiddenScript -Path $PSCommandPath -Arguments '-Watch -Quiet'
             $ip = Update-Signal $st
-            Complete $true $(if ($Toggle) { "stays on when the phone is unplugged, for $LeaseMinutes minutes (toggle again to end it sooner)." }
+            Complete (-not $warning) (($(if ($Toggle) { "stays on when the phone is unplugged, for $LeaseMinutes minutes (toggle again to end it sooner)." }
                 elseif ($ip) { "PC Wi-Fi is on it ($ip): stays on when the phone is unplugged, while this runs." }
-                else { 'PC Wi-Fi is not on it; once it joins, the hotspot stays on when the phone is unplugged, while this runs.' })
+                else { 'PC Wi-Fi is not on it; once it joins, the hotspot stays on when the phone is unplugged, while this runs.' })) + $warning)
         }
     } catch {
         Write-ToolLog "failed: $($_.Exception.Message)"

@@ -31,6 +31,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LocalNames.ps1')
+. (Join-Path $PSScriptRoot 'PhoneBluetooth.ps1')
 $HoldName = 'hotspotholder-pc.local'
 $ResetName = 'wifiresetter-pc.local'
 
@@ -38,24 +39,6 @@ function Stop-With {
     param([int] $Code, [string] $Why)
     [Console]::Error.WriteLine($Why)
     exit $Code
-}
-
-# Straight and curly apostrophes count as the same.
-function Test-PhoneName {
-    param([string] $Name)
-    $want = ([string]$env:WINDOWS_TOOLS_PHONE_NAME).Trim() -replace "[\u2018\u2019]", "'"
-    if (-not $want) { return $Name -match 'iPhone' }
-    return ($Name.Trim() -replace "[\u2018\u2019]", "'") -eq $want
-}
-
-function Test-IphoneOnBluetooth {
-    $key = '{83DA6326-97A6-4088-9453-A1923F573B29} 15'   # DEVPKEY_Device_IsConnected
-    foreach ($d in @(Get-PnpDevice -Class Bluetooth -PresentOnly -ErrorAction SilentlyContinue)) {
-        if ($d.InstanceId -notmatch '^BTH(ENUM|LE)\\DEV_' -or -not (Test-PhoneName $d.FriendlyName)) { continue }
-        $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName $key -ErrorAction SilentlyContinue
-        if ($p -and $p.Data -eq $true) { return $true }
-    }
-    return $false
 }
 
 # In its own process, so Bluetooth comes back on even if this one is stopped.
