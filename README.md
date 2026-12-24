@@ -215,9 +215,9 @@ runs `Save Hotspot Hold`, which fetches the value from `http://hotspotholder-pc.
   from this PC, so it resets nothing.
 
 Tested 2026-12-24 with the PC on the phone's hotspot: a hold and the `0` after it were each saved on the phone
-24 to 30 s after the change. An earlier test shortcut also worked with the phone locked for a minute, on the
-hotspot and on Wi-Fi. Not tested yet: unplugging the cable with a hold delivered this way, and a whole session
-with its hourly renewal.
+19 to 30 s after the change. Unplugged during the hold, Hotspot stayed on; unplugged after the `0`, it turned
+off and the PC joined its other saved Wi-Fi by itself. An earlier test shortcut also worked with the phone
+locked for a minute, on the hotspot and on Wi-Fi. Not tested yet: a whole session with its hourly renewal.
 
 The USB tether alone does not count, since it ends with the cable. The file only answers the moment of
 unplugging: when the last session ends with the phone already unplugged, nothing turns Hotspot off.
