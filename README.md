@@ -261,7 +261,14 @@ shortcut is no longer needed.
 
 ### If the shortcut does the wrong thing
 
-1. **What the PC wrote, and when:** `%TEMP%\windows-tools-hotspot-hold.log`.
+1. **What the PC sent, and when:** `%TEMP%\windows-tools-hotspot-hold.log`. The latest entries:
+
+   ```powershell
+   Get-Content "$env:TEMP\windows-tools-hotspot-hold.log" -Tail 15
+   ```
+
+   `refresh: the phone saved ...` = it arrived by Bluetooth. `refresh: not sent by Bluetooth (...)` = the
+   reason, and the phone gets it when iCloud syncs.
 2. **What the phone has:** open `hotspot_hold.txt` in Files > iCloud Drive > Shortcuts. An older value means
    neither Bluetooth nor iCloud has brought the new one yet: see the `refresh:` line in that log.
 3. **Test both ways**, with no hold running on the PC: `0` turns Hotspot off, a time later today leaves it
