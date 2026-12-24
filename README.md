@@ -241,7 +241,8 @@ and tap **Add Shortcut**. Or build it by hand, as a new shortcut named `Hotspot 
 Run it once by hand and choose **Always Allow**. Then make the **Charger** > **Is Disconnected**
 automation run this shortcut.
 
-Then a second shortcut, named `Save Hotspot Hold`:
+Then the second shortcut: open the [iCloud link for `Save Hotspot Hold`](https://www.icloud.com/shortcuts/71c83cb2453b44ed9643796a9228316d)
+and tap **Add Shortcut**. Or build it by hand, as a new shortcut named `Save Hotspot Hold`:
 
 1. **Get Contents of URL**: `http://hotspotholder-pc.local:18770/hold`
 2. **Get Text from Input**: *Contents of URL*.
