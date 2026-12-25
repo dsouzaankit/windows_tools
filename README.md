@@ -195,8 +195,8 @@ For workflows and the companion, a hidden watcher (`-Watch`, started by the hold
 
 **How it reaches the phone:** by Bluetooth (`lib\Send-HoldByBluetooth.ps1`), in about 20 s, also while the
 phone is locked and without the cable. After every change (hold, renewal about once an hour, toggle, back to
-`0`) the PC connects to the phone by Bluetooth, then switches its own Bluetooth off for 6 s and on again. The iPhone's automation for that disconnect
-runs `Save Hotspot Hold`, which fetches the value from `http://hotspotholder-pc.local:18770/hold`, saves it as
+`0`) the PC connects to the phone by Bluetooth, then switches its own Bluetooth off for 6 s and on again.
+The iPhone's automation for that disconnect runs `Save Hotspot Hold`, which fetches the value from `http://hotspotholder-pc.local:18770/hold`, saves it as
 `hotspot_hold.txt` and reports back what it saved.
 
 - The PC answers to that name and port only during those seconds. Any other disconnect (out of range, PC
@@ -274,7 +274,8 @@ shortcut is no longer needed.
    ```
 
    `refresh: the phone saved ...` = it arrived by Bluetooth. `refresh: not sent by Bluetooth (...)` = the
-   reason, and the phone gets it when iCloud syncs.
+   reason, and the phone gets it when iCloud syncs. With `Second try by Bluetooth in 2 minutes`, another
+   `refresh:` line follows then.
 2. **What the phone has:** open `hotspot_hold.txt` in Files > iCloud Drive > Shortcuts. An older value means
    neither Bluetooth nor iCloud has brought the new one yet: see the `refresh:` line in that log.
 3. **Test both ways**, with no hold running on the PC: `0` turns Hotspot off, a time later today leaves it
@@ -301,6 +302,8 @@ Invoke-PhoneWifiReset -PhoneHost 192.168.10.39 -TestBack { Test-Connection 192.1
    reset. The phone's Wi-Fi is then off for about 5-20 s.
 3. `-TestBack` is asked from 8 s later, for up to 60 s, until it returns `$true`. The function returns `$true` then, else
    `$false`; `-Log` gets each line, the last one says why not.
+
+There is one try per call. iOS can skip the automation for 2 minutes after a run, so wait that long before the next.
 
 The phone is found by `-PhoneName`, else `$env:WINDOWS_TOOLS_PHONE_NAME`, else any iPhone. `Confirm-PhoneBluetooth
 -PairedOnly` only checks that it is paired.
