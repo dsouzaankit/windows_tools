@@ -10,8 +10,8 @@
   hotspot_hold.txt, reads the file back and reports it to /saved/<text>. This PC answers to that name and
   port only while this script runs.
 
-  The same disconnect also starts the shortcut 'Reset WiFi' (PhoneWifiReset.ps1), which asks
-  wifiresetter-pc.local:18769 first: it gets 'no' here, so it resets nothing and shows no error.
+  The same disconnect also starts the shortcut 'Toggle Wifi, Flash' (PhoneWifiReset.ps1), which asks
+  togglehost-pc.local:18769 first: it gets 'no' here, so it resets nothing and shows no error.
 
   This PC first connects to the iPhone, which often is paired but not connected (Connect-PhoneBluetooth.ps1).
 
@@ -36,7 +36,6 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LocalNames.ps1')
 . (Join-Path $PSScriptRoot 'PhoneBluetooth.ps1')
 $HoldName = 'hotspotholder-pc.local'
-$ResetName = 'wifiresetter-pc.local'
 
 function Stop-With {
     param([int] $Code, [string] $Why)
@@ -78,7 +77,7 @@ try {
     # In use = a Wi-Fi reset is running; that script then answers for itself.
     $reset = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $ResetPort)
     try { $reset.Start() } catch { $reset = $null; $x.ResetAsked = $true }
-    $names = Open-LocalNames -Names $(if ($reset) { $HoldName, $ResetName } else { , $HoldName })
+    $names = Open-LocalNames -Names $(if ($reset) { @($HoldName) + $script:ToggleHostNames } else { , $HoldName })
     if (-not $NoBluetooth) { $bt = Start-BluetoothRestart }
     $btChecked = $false
     $start = [datetime]::UtcNow

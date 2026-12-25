@@ -12,6 +12,16 @@
 # straight to the asker (all that reaches a phone during the EDNA fault, where broadcasts to it are lost), and to
 # the mDNS group (what an asker that did not ask for a direct answer accepts).
 
+# What the shortcut 'Toggle Wifi, Flash' asks (port 18769). The second is its name until 2026-12-25: still
+# answered, so a phone whose shortcut has the old address keeps working.
+$script:ToggleHostNames = 'togglehost-pc.local', 'wifiresetter-pc.local'
+
+# Did a phone look up one of the names -Responder answers to (-Names: only these)?
+function Test-LocalNameAnswered {
+    param($Responder, [string[]] $Names)
+    return [bool]($Responder -and @($Names | Where-Object { $Responder.Answered[$_] }).Count)
+}
+
 function ConvertTo-AddressNumber {
     param([System.Net.IPAddress] $Address)
     $b = $Address.GetAddressBytes()

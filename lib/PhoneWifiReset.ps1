@@ -5,8 +5,8 @@
 #   $ok = Invoke-PhoneWifiReset -PhoneHost 192.168.10.39 -TestBack { <$true when the phone is reachable again> }
 #
 # The PC cannot switch an iPhone's Wi-Fi. It switches its own Bluetooth off and on (Restart-PcBluetooth.ps1);
-# the iPhone's automation for that disconnect runs the shortcut 'Reset WiFi', which first asks this PC
-# (http://wifiresetter-pc.local:18769/wifi-reset, LocalNames.ps1; this PC's own .local name works too) and
+# the iPhone's automation for that disconnect runs the shortcut 'Toggle Wifi, Flash', which first asks this PC
+# (http://togglehost-pc.local:18769/wifi-reset, LocalNames.ps1; this PC's own .local name works too) and
 # goes on only when the answer is 'yes'. The PC listens there only during a reset, says 'yes' once, and only
 # to the phone's address. So any other Bluetooth disconnect (out of range, PC asleep) resets nothing.
 
@@ -112,7 +112,7 @@ function Invoke-PhoneWifiReset {
         [Parameter(Mandatory)][scriptblock] $TestBack,
         [scriptblock] $Log = { param($Message) Write-Host "Phone Wi-Fi reset: $Message" },
         [string] $PhoneName = $env:WINDOWS_TOOLS_PHONE_NAME,
-        [string] $Name = 'wifiresetter-pc.local',
+        [string] $Name = 'togglehost-pc.local',
         [int] $Port = 18769,
         [int] $AskTimeoutSec = 45,
         [int] $BackTimeoutSec = 60
@@ -140,7 +140,7 @@ function Invoke-PhoneWifiResetTurn {
         [scriptblock] $TestBack,
         [scriptblock] $Log = { param($Message) Write-Host "Phone Wi-Fi reset: $Message" },
         [string] $PhoneName = $env:WINDOWS_TOOLS_PHONE_NAME,
-        [string] $Name = 'wifiresetter-pc.local',
+        [string] $Name = 'togglehost-pc.local',
         [int] $Port = 18769,
         [int] $AskTimeoutSec = 45,
         [int] $BackTimeoutSec = 60
@@ -161,9 +161,10 @@ function Invoke-PhoneWifiResetTurn {
     }
     # Without it the PC's own .local name still works.
     $names = $null
-    try { $names = Open-LocalNames -Names $Name -Peer $PhoneHost } catch { & $Log "cannot answer to $Name ($($_.Exception.Message))." }
+    $all = @(@($Name.ToLowerInvariant()) + $script:ToggleHostNames | Select-Object -Unique)
+    try { $names = Open-LocalNames -Names $all -Peer $PhoneHost } catch { & $Log "cannot answer to $Name ($($_.Exception.Message))." }
     try {
-        & $Log "switching this PC's Bluetooth off and on, so '$phone' runs its Reset WiFi shortcut."
+        & $Log "switching this PC's Bluetooth off and on, so '$phone' runs its Toggle Wifi, Flash shortcut."
         $bt = Start-BluetoothRestart
         $start = [DateTime]::UtcNow
         $asked = $null
@@ -184,7 +185,7 @@ function Invoke-PhoneWifiResetTurn {
             }
             if ($null -eq $asked) {
                 if (($now - $start).TotalSeconds -ge $AskTimeoutSec) {
-                    & $Log "the phone did not ask within $AskTimeoutSec s. Check its Bluetooth automation, and that Reset WiFi asks http://$($Name):$($Port)/wifi-reset$(if ($names -and $names.Answered[$Name]) { ' (it did look that name up)' }). iOS also skips the automation for 2 minutes after a run that failed: try again then, or turn the phone's Wi-Fi off and on by hand."
+                    & $Log "the phone did not ask within $AskTimeoutSec s. Check its Bluetooth automation, and that Toggle Wifi, Flash asks http://$($Name):$($Port)/wifi-reset$(if (Test-LocalNameAnswered $names $all) { ' (it did look that name up)' }). iOS also skips the automation for 2 minutes after a run that failed: try again then, or turn the phone's Wi-Fi off and on by hand."
                     return $false
                 }
             } elseif (($now - $asked).TotalSeconds -ge 8) {

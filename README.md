@@ -17,6 +17,7 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `lib\Holders.ps1` | Shared by the three tools |
 | `lib\Send-HoldByBluetooth.ps1` | Has the iPhone fetch and save the hold (`Set-HotspotHold.ps1 -RefreshPhone`); uses `lib\Connect-PhoneBluetooth.ps1`, `lib\Restart-PcBluetooth.ps1`, `lib\LocalNames.ps1` and `lib\PhoneBluetooth.ps1` |
 | `lib\PhoneWifiReset.ps1` | Has the iPhone switch its Wi-Fi off and on ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)); uses the same four files |
+| `lib\PhoneTorch.ps1` | Lights the iPhone's torch for a minute ([iPhone torch](#iphone-torch)); uses the same four files |
 
 ## Use from a project
 
@@ -216,7 +217,7 @@ The iPhone's automation for that disconnect runs `Save Hotspot Hold`, which fetc
 - **Not possible or not confirmed within 45 s:** the PC writes the file in its own iCloud Drive instead. The
   phone gets it whenever iOS syncs; unplugged before that, it goes by the old value. A session that ends tries
   Bluetooth a second time at the end of its cleanup (`-RefreshPhone`).
-- The same disconnect starts `Reset WiFi` ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)), if that is set up. It gets
+- The same disconnect starts `Toggle Wifi, Flash` ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)), if that is set up. It gets
   `no` from this PC, so it resets nothing.
 
 Tested 2026-12-24 with the PC on the phone's hotspot: a hold and the `0` after it were each saved on the phone
@@ -297,8 +298,8 @@ Invoke-PhoneWifiReset -PhoneHost 192.168.10.39 -TestBack { Test-Connection 192.1
 
 1. Connects to the paired iPhone, then switches this PC's Bluetooth off for 6 s and on again (other Bluetooth
    devices drop out too).
-2. The iPhone's automation for that disconnect runs `Reset WiFi`, which asks
-   `http://wifiresetter-pc.local:18769/wifi-reset`. The PC answers `yes` once, only to `-PhoneHost` and only during a
+2. The iPhone's automation for that disconnect runs `Toggle Wifi, Flash`, which asks
+   `http://togglehost-pc.local:18769/wifi-reset`. The PC answers `yes` once, only to `-PhoneHost` and only during a
    reset. The phone's Wi-Fi is then off for about 5-20 s.
 3. `-TestBack` is asked from 8 s later, for up to 60 s, until it returns `$true`. The function returns `$true` then, else
    `$false`; `-Log` gets each line, the last one says why not.
@@ -313,5 +314,32 @@ The phone is found by `-PhoneName`, else `$env:WINDOWS_TOOLS_PHONE_NAME`, else a
 | ios_3d_loop_segments PC companion | **Open on Quest** fails and the Quest gets no answer from the phone (`windows\quest\PhoneWifiReset.ps1`) |
 | 3d_playlist_local, global_rand_3d_playlist | The phone page a workflow opens at start fails the same way (through the companion's open script) |
 
-iPhone setup (once: pairing, the `Reset WiFi` shortcut, its Bluetooth automation) and what the log lines mean:
+iPhone setup (once: pairing, the `Toggle Wifi, Flash` shortcut, its Bluetooth automation) and what the log lines mean:
 [ios_3d_loop_segments, *Automatic phone Wi-Fi reset*](https://github.com/dsouzaankit/ios_3d_loop_segments/blob/main/windows/quest/README.md#automatic-phone-wi-fi-reset).
+
+## iPhone torch
+
+Lights the iPhone's torch for 60 s, over Bluetooth, also while the phone is locked. For lighting a dark room while a
+Quest headset sets up its windows (quest_tools, `setupLightPhoneTorch`).
+
+```powershell
+. <windows_tools>\lib\PhoneTorch.ps1    # PowerShell 7
+Invoke-PhoneTorch
+```
+
+It uses the `Toggle Wifi, Flash` shortcut and its Bluetooth automation ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)): the PC's
+Bluetooth goes off and on, the shortcut asks the PC, and the PC answers `torch` once instead of `yes`. `Save Hotspot Hold`
+runs on the same disconnect and gets the current hold value, so the phone's hold stays right.
+
+**On the iPhone, once:** in `Toggle Wifi, Flash` (until 2026-12-25 `Reset WiFi`, asking `wifiresetter-pc.local`; that address still
+works), after the last **End If**, add:
+
+1. **If** *Text* (the one from **Get Text from Input**) **is** `torch`
+2. **Set Flashlight** On
+3. **Wait** 60 seconds
+4. **Set Flashlight** Off
+5. **End If**
+
+Without this branch the shortcut does nothing on `torch`. iOS can skip the automation for 2 minutes after a run that did not
+finish, so a torch can delay a Wi-Fi reset right after it. Skipped when a reset or hold delivery is using the phone.
+Not yet tested with the phone.
