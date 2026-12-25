@@ -18,8 +18,9 @@
   The phone is found by its name in this PC's Bluetooth list: $env:WINDOWS_TOOLS_PHONE_NAME, else any device
   with 'iPhone' in its name. Windows has no device type for a paired iPhone.
 
-  Exit codes: 0 saved on the phone, 1 error, 2 no iPhone connected by Bluetooth and none could be, 3 the phone did not ask (or a Wi-Fi reset is running),
-  4 it asked, but reported no saved value or another one. The reason is on stderr.
+  Exit codes: 0 saved on the phone, 1 error, 2 no iPhone connected by Bluetooth and none could be, 3 the phone
+  did not ask (or a Wi-Fi reset is running), 4 it asked, but reported no saved value or another one. The reason
+  is on stderr.
 #>
 param(
     [Parameter(Mandatory)][ValidatePattern('^(0|\d{12})$')][string] $Value,
@@ -49,17 +50,9 @@ function Invoke-Requests {
     while ($Listener -and $Listener.Pending()) {
         $c = $Listener.AcceptTcpClient()
         try {
-            $c.ReceiveTimeout = 1500
-            $c.SendTimeout = 1500
-            $s = $c.GetStream()
-            $buf = [byte[]]::new(2048)
-            $n = $s.Read($buf, 0, $buf.Length)
-            $line = ([Text.Encoding]::ASCII.GetString($buf, 0, $n) -split "`r?`n")[0]
+            $line = Read-HttpRequestLine $c
             $body = [string](& $Answer $line)
-            $status = if ($body) { '200 OK' } else { '404 Not Found' }
-            $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Type: text/plain`r`nContent-Length: $($body.Length)`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n$body")
-            $s.Write($b, 0, $b.Length)
-            $s.Flush()
+            Send-HttpText $c $body $(if ($body) { '200 OK' } else { '404 Not Found' })
         } catch {} finally { $c.Dispose() }
     }
 }
@@ -70,7 +63,10 @@ if (-not $NoBluetooth) {
     if (-not $btLock) { Stop-With 3 "a Wi-Fi reset is using the iPhone's Bluetooth connection" }
     # Also when Windows lists it as connected: that connection may be one of these short ones, about to end.
     $why = Connect-Iphone
-    if ($why -and -not (Test-IphoneOnBluetooth)) { Stop-With 2 "$(if ($env:WINDOWS_TOOLS_PHONE_NAME) { "'$($env:WINDOWS_TOOLS_PHONE_NAME)' is not" } else { 'no iPhone' }) connected by Bluetooth, and this PC could not connect: $why" }
+    if ($why -and -not (Test-IphoneOnBluetooth)) {
+        $who = if ($env:WINDOWS_TOOLS_PHONE_NAME) { "'$($env:WINDOWS_TOOLS_PHONE_NAME)' is not" } else { 'no iPhone' }
+        Stop-With 2 "$who connected by Bluetooth, and this PC could not connect: $why"
+    }
     Start-Sleep -Seconds 1   # let the phone register the connection; it lasts about 6 s
 }
 

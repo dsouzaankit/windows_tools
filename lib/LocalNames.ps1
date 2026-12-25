@@ -6,6 +6,8 @@
 #   while (...) { Invoke-LocalNameReplies $n }
 #   Close-LocalNames $n
 #
+# Also here: reading and answering the small HTTP requests those shortcuts then send.
+#
 # Windows answers for the PC's own name on the same port (5353, shared). Each answer goes out twice:
 # straight to the asker (all that reaches a phone during the EDNA fault, where broadcasts to it are lost), and to
 # the mDNS group (what an asker that did not ask for a direct answer accepts).
@@ -162,4 +164,22 @@ function Close-LocalNames {
     if (-not $Responder) { return }
     $Responder.Any.Dispose()
     foreach ($l in $Responder.Links) { $l.Socket.Dispose() }
+}
+
+# The first line of the HTTP request on -Client, e.g. 'GET /hold HTTP/1.1'. Throws when none comes in time.
+function Read-HttpRequestLine {
+    param([System.Net.Sockets.TcpClient] $Client)
+    $Client.ReceiveTimeout = 1500
+    $Client.SendTimeout = 1500
+    $buf = [byte[]]::new(2048)
+    $n = $Client.GetStream().Read($buf, 0, $buf.Length)
+    ([Text.Encoding]::ASCII.GetString($buf, 0, $n) -split "`r?`n")[0]
+}
+
+function Send-HttpText {
+    param([System.Net.Sockets.TcpClient] $Client, [string] $Body, [string] $Status = '200 OK')
+    $b = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $Status`r`nContent-Type: text/plain`r`nContent-Length: $($Body.Length)`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n$Body")
+    $stream = $Client.GetStream()
+    $stream.Write($b, 0, $b.Length)
+    $stream.Flush()
 }

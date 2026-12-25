@@ -4,8 +4,9 @@
 
 .DESCRIPTION
   An iPhone does not always reconnect to a paired PC by itself. This opens a connection to its message
-  service (MAP, the one Phone Link uses) and leaves it open; nothing is read or sent. The iPhone closes it after about 6 s. That is enough
-  to switch this PC's Bluetooth off meanwhile, which the iPhone sees as a disconnect.
+  service (MAP, the one Phone Link uses) and leaves it open; nothing is read or sent. The iPhone closes it
+  after about 6 s. That is enough to switch this PC's Bluetooth off meanwhile, which the iPhone sees as a
+  disconnect.
   Used through PhoneBluetooth.ps1 (Connect-Iphone).
 
   Needs Windows PowerShell 5.1 (powershell.exe -MTA): PowerShell 7 cannot load the Windows Bluetooth API,

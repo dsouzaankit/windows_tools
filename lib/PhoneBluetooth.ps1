@@ -42,22 +42,30 @@ function Get-IphoneAddress {
     return ''
 }
 
-# Connect to the paired iPhone from this PC (Connect-PhoneBluetooth.ps1). Returns '' when connected, else why
-# not. The iPhone ends the connection after about 6 s, which can start its Bluetooth
-# automation: connect only right before a delivery or a Wi-Fi reset.
-function Connect-Iphone {
-    param([int] $TimeoutSec = 20, [string] $PhoneName = $env:WINDOWS_TOOLS_PHONE_NAME)
-    $address = Get-IphoneAddress -PhoneName $PhoneName
-    if (-not $address) { return 'not paired with this PC' }
+# Start a script of this folder hidden in Windows PowerShell 5.1 (PowerShell 7 cannot load the Windows Bluetooth
+# API) and return the process, its output redirected.
+function Start-WindowsPowerShellScript {
+    param([string] $Script, [string[]] $Arguments = @(), [switch] $Mta)
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    foreach ($a in @('-MTA', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Connect-PhoneBluetooth.ps1'), '-Address', $address)) { [void]$psi.ArgumentList.Add($a) }
+    $all = @(if ($Mta) { '-MTA' }) + @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot $Script)) + $Arguments
+    foreach ($a in $all) { [void]$psi.ArgumentList.Add($a) }
     # PowerShell 7's module path breaks Windows PowerShell's own modules.
     [void]$psi.Environment.Remove('PSModulePath')
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
-    $p = [System.Diagnostics.Process]::Start($psi)
+    [System.Diagnostics.Process]::Start($psi)
+}
+
+# Connect to the paired iPhone from this PC (Connect-PhoneBluetooth.ps1). Returns '' when connected, else why
+# not. The iPhone ends the connection after about 6 s, which can start its Bluetooth automation: connect only
+# right before a delivery or a Wi-Fi reset.
+function Connect-Iphone {
+    param([int] $TimeoutSec = 20, [string] $PhoneName = $env:WINDOWS_TOOLS_PHONE_NAME)
+    $address = Get-IphoneAddress -PhoneName $PhoneName
+    if (-not $address) { return 'not paired with this PC' }
+    $p = Start-WindowsPowerShellScript 'Connect-PhoneBluetooth.ps1' -Arguments '-Address', $address -Mta
     $line = $p.StandardOutput.ReadLineAsync()
     if (-not $line.Wait($TimeoutSec * 1000)) { try { $p.Kill() } catch {}; return "no connection within $TimeoutSec s" }
     if ($line.Result -eq 'connected') { return '' }
@@ -84,15 +92,8 @@ function Exit-PhoneBluetooth {
     if ($Lock) { try { $Lock.ReleaseMutex() } catch {}; $Lock.Dispose() }
 }
 
-# This PC's Bluetooth off and on (Restart-PcBluetooth.ps1). In its own process, so Bluetooth comes back on even if this one is stopped.
+# This PC's Bluetooth off and on (Restart-PcBluetooth.ps1). In its own process, so Bluetooth comes back on even
+# if this one is stopped.
 function Start-BluetoothRestart {
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    foreach ($a in @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Restart-PcBluetooth.ps1'))) { [void]$psi.ArgumentList.Add($a) }
-    # PowerShell 7's module path breaks Windows PowerShell's own modules.
-    [void]$psi.Environment.Remove('PSModulePath')
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    [System.Diagnostics.Process]::Start($psi)
+    Start-WindowsPowerShellScript 'Restart-PcBluetooth.ps1'
 }

@@ -13,8 +13,8 @@
 . (Join-Path $PSScriptRoot 'PhoneBluetooth.ps1')
 . (Join-Path $PSScriptRoot 'LocalNames.ps1')
 
-# Is the iPhone paired and connected? Paired but not connected: connect to it from
-# here. If that fails: -OnRestart, then restart this PC's Bluetooth once and try again until -ReconnectSec.
+# Is the iPhone paired and connected? Paired but not connected: connect to it from here. If that fails:
+# -OnRestart, then restart this PC's Bluetooth once and try again until -ReconnectSec.
 # Pairing itself has to be confirmed on the phone. -PairedOnly (companion start): no connecting. Its end could
 # start the iPhone's automations with nobody answering, and iOS can then skip them for 2 minutes.
 # Nothing here may log. Message: one line of text.
@@ -91,18 +91,10 @@ function Invoke-PhoneWifiResetReplies {
     while ($Listener.Pending()) {
         $client = $Listener.AcceptTcpClient()
         try {
-            $client.ReceiveTimeout = 1500
-            $client.SendTimeout = 1500
             $from = $client.Client.RemoteEndPoint.Address.ToString()
-            $stream = $client.GetStream()
-            $buf = [byte[]]::new(2048)
-            $n = $stream.Read($buf, 0, $buf.Length)
-            $line = ([Text.Encoding]::ASCII.GetString($buf, 0, $n) -split "`r?`n")[0]
+            $line = Read-HttpRequestLine $client
             $yes = ($Allow -and -not $said -and $from -eq $PhoneHost -and $line -match '^GET /wifi-reset(\?\S*)? HTTP/')
-            $body = if ($yes) { 'yes' } else { 'no' }
-            $bytes = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: $($body.Length)`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n$body")
-            $stream.Write($bytes, 0, $bytes.Length)
-            $stream.Flush()
+            Send-HttpText $client $(if ($yes) { 'yes' } else { 'no' })
             if ($yes) { $said = $true }
             elseif ($line -match '/wifi-reset') { & $Log "$from asked, answered no." }
         } catch {} finally { $client.Dispose() }

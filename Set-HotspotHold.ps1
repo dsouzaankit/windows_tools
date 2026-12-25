@@ -47,6 +47,7 @@
   This PC's other Bluetooth devices drop out for about 6 s. Needs the iPhone connected to this PC by
   Bluetooth and PowerShell 7 (its firewall rule lets the phone in).
   -Background: return at once and do it in a hidden process (result in the log).
+
 .PARAMETER Status
   Show the file, the holders and whether the Wi-Fi is on the hotspot (the default).
 
@@ -155,6 +156,7 @@ function Write-CloudSignal {
     [IO.File]::WriteAllText($SignalFile, $Value, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText($CloudFile, $Value)
 }
+
 # A warning when a new hold is about to be sent and no iPhone is paired by Bluetooth, else ''. Not whether it is
 # connected: the sending connects by itself. A hold already in force was sent (and checked) earlier.
 function Get-PhoneWarning {
@@ -294,6 +296,7 @@ if ($RefreshPhone) {
     } finally { Exit-Mutex $lock }
     return
 }
+
 if ($Watch) {
     $watcher = Enter-Mutex -Name 'Local\WindowsToolsHotspotHoldWatcher' -TimeoutMs 0
     if (-not $watcher.Held) { Exit-Mutex $watcher; return }
