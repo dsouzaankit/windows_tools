@@ -319,8 +319,8 @@ iPhone setup (once: pairing, the `Toggle Wifi, Flash` shortcut, its Bluetooth au
 
 ## iPhone torch
 
-Lights the iPhone's torch for 60 s, over Bluetooth, also while the phone is locked. For lighting a dark room while a
-Quest headset sets up its windows (quest_tools, `setupLightPhoneTorch`).
+Lights the iPhone's torch for 60 s, over Bluetooth, also while the phone is locked. For lighting a dark room for a
+Quest headset (the Phone torch button on quest_tools' control page).
 
 ```powershell
 . <windows_tools>\lib\PhoneTorch.ps1    # PowerShell 7
