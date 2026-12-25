@@ -342,4 +342,4 @@ works), after the last **End If**, add:
 
 Without this branch the shortcut does nothing on `torch`. iOS can skip the automation for 2 minutes after a run that did not
 finish, so a torch can delay a Wi-Fi reset right after it. Skipped when a reset or hold delivery is using the phone.
-Not yet tested with the phone.
+Tested 2026-12-25 (iPhone 12): the phone asked 22 s after the start, and the torch lit.
