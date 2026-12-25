@@ -65,6 +65,25 @@ function Connect-Iphone {
     return 'the connection could not be started'
 }
 
+# One user of the iPhone's Bluetooth at a time (hotspot hold delivery, Wi-Fi reset): a second one switching
+# Bluetooth off cuts the first one's connection. Wait up to -WaitSec for the turn; -OnWait runs once if it is not
+# free. Returns the lock for Exit-PhoneBluetooth, $null = still in use.
+function Enter-PhoneBluetooth {
+    param([int] $WaitSec, [scriptblock] $OnWait = $null, [string] $LockName = 'Local\WindowsToolsPhoneBluetooth')
+    $m = [System.Threading.Mutex]::new($false, $LockName)
+    foreach ($ms in 0, ($WaitSec * 1000)) {
+        try { if ($m.WaitOne($ms)) { return $m } } catch [System.Threading.AbandonedMutexException] { return $m }
+        if ($ms -eq 0 -and $OnWait) { [void](& $OnWait) }
+    }
+    $m.Dispose()
+    return $null
+}
+
+function Exit-PhoneBluetooth {
+    param($Lock)
+    if ($Lock) { try { $Lock.ReleaseMutex() } catch {}; $Lock.Dispose() }
+}
+
 # This PC's Bluetooth off and on (Restart-PcBluetooth.ps1). In its own process, so Bluetooth comes back on even if this one is stopped.
 function Start-BluetoothRestart {
     $psi = [System.Diagnostics.ProcessStartInfo]::new()

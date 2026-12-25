@@ -262,13 +262,13 @@ if ($RefreshPhone) {
             return (Complete $true 'sending the current hold to the phone by Bluetooth.')
         }
         # One at a time: a second one waits, then finds it done.
-        $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 120000
+        $lock = Enter-Mutex -Name 'Local\WindowsToolsHotspotRefresh' -TimeoutMs 180000
         if (-not $lock.Held) { throw 'another refresh is still running' }
         $why = Get-RefreshSkipReason
         if ($why) { return (Complete $true "nothing to send to the phone ($why).") }
         $version = Get-SignalWritten   # a change from here on needs its own refresh
         $value = Read-Signal
-        $r = Invoke-TimedExe $PowerShellExe "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$SendScript`" -Value $value" 110
+        $r = Invoke-TimedExe $PowerShellExe "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$SendScript`" -Value $value" 170
         if ($r.Code -eq 0) {
             [IO.File]::WriteAllText($RefreshedFile, (Get-Date -Format o))
             [IO.File]::SetLastWriteTimeUtc($RefreshedFile, $version)

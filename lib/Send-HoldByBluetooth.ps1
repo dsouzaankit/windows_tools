@@ -18,7 +18,7 @@
   The phone is found by its name in this PC's Bluetooth list: $env:WINDOWS_TOOLS_PHONE_NAME, else any device
   with 'iPhone' in its name. Windows has no device type for a paired iPhone.
 
-  Exit codes: 0 saved on the phone, 1 error, 2 no iPhone connected by Bluetooth and none could be, 3 the phone did not ask,
+  Exit codes: 0 saved on the phone, 1 error, 2 no iPhone connected by Bluetooth and none could be, 3 the phone did not ask (or a Wi-Fi reset is running),
   4 it asked, but reported no saved value or another one. The reason is on stderr.
 #>
 param(
@@ -65,6 +65,9 @@ function Invoke-Requests {
 }
 
 if (-not $NoBluetooth) {
+    # Kept until this process ends. 3 = Set-HotspotHold.ps1 tries again in 2 minutes.
+    $btLock = Enter-PhoneBluetooth -WaitSec 60
+    if (-not $btLock) { Stop-With 3 "a Wi-Fi reset is using the iPhone's Bluetooth connection" }
     # Also when Windows lists it as connected: that connection may be one of these short ones, about to end.
     $why = Connect-Iphone
     if ($why -and -not (Test-IphoneOnBluetooth)) { Stop-With 2 "$(if ($env:WINDOWS_TOOLS_PHONE_NAME) { "'$($env:WINDOWS_TOOLS_PHONE_NAME)' is not" } else { 'no iPhone' }) connected by Bluetooth, and this PC could not connect: $why" }

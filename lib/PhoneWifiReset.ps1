@@ -125,6 +125,34 @@ function Invoke-PhoneWifiReset {
         [int] $AskTimeoutSec = 45,
         [int] $BackTimeoutSec = 60
     )
+    $wait = @{ Waited = $false }
+    $lock = Enter-PhoneBluetooth -WaitSec 180 -OnWait {
+        $wait.Waited = $true
+        & $Log "another script is using the iPhone's Bluetooth connection (hotspot hold or Wi-Fi reset) - waiting for it."
+    }
+    if (-not $lock) {
+        & $Log "another script still uses the iPhone's Bluetooth connection after 3 minutes - not started. Try again, or turn the phone's Wi-Fi off and on by hand."
+        return $false
+    }
+    try {
+        # The other script may have been a reset too.
+        if ($wait.Waited -and (& $TestBack)) { & $Log 'the phone is reachable again.'; return $true }
+        return (Invoke-PhoneWifiResetTurn @PSBoundParameters)
+    } finally { Exit-PhoneBluetooth $lock }
+}
+
+# Invoke-PhoneWifiReset once it has the Bluetooth connection to itself.
+function Invoke-PhoneWifiResetTurn {
+    param(
+        [string] $PhoneHost,
+        [scriptblock] $TestBack,
+        [scriptblock] $Log = { param($Message) Write-Host "Phone Wi-Fi reset: $Message" },
+        [string] $PhoneName = $env:WINDOWS_TOOLS_PHONE_NAME,
+        [string] $Name = 'wifiresetter-pc.local',
+        [int] $Port = 18769,
+        [int] $AskTimeoutSec = 45,
+        [int] $BackTimeoutSec = 60
+    )
     $bt = Confirm-PhoneBluetooth -PhoneName $PhoneName -ReconnectSec 30 -OnRestart {
         & $Log "the iPhone is paired, but this PC could not connect to it by Bluetooth - restarting this PC's Bluetooth so it reconnects."
     }
