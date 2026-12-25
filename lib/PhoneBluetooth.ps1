@@ -60,9 +60,20 @@ function Start-WindowsPowerShellScript {
 
 # Connect to the paired iPhone from this PC (Connect-PhoneBluetooth.ps1). Returns '' when connected, else why
 # not. The iPhone ends the connection after about 6 s, which can start its Bluetooth automation: connect only
-# right before a delivery or a Wi-Fi reset.
+# right before a delivery or a Wi-Fi reset. The result is left in %TEMP%\windows-tools-phone-bluetooth.json
+# { ok, why }, its time = when (quest_tools' control page shows it).
 function Connect-Iphone {
     param([int] $TimeoutSec = 20, [string] $PhoneName = $env:WINDOWS_TOOLS_PHONE_NAME)
+    $why = [string](Connect-IphoneOnce -TimeoutSec $TimeoutSec -PhoneName $PhoneName)
+    try {
+        @{ ok = -not $why; why = $why } | ConvertTo-Json -Compress |
+            Set-Content -LiteralPath (Join-Path $env:TEMP 'windows-tools-phone-bluetooth.json') -Encoding utf8 -ErrorAction Stop
+    } catch {}
+    return $why
+}
+
+function Connect-IphoneOnce {
+    param([int] $TimeoutSec, [string] $PhoneName)
     $address = Get-IphoneAddress -PhoneName $PhoneName
     if (-not $address) { return 'not paired with this PC' }
     $p = Start-WindowsPowerShellScript 'Connect-PhoneBluetooth.ps1' -Arguments '-Address', $address -Mta
