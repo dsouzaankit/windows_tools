@@ -342,4 +342,11 @@ works), after the last **End If**, add:
 
 Without this branch the shortcut does nothing on `torch`. iOS can skip the automation for 2 minutes after a run that did not
 finish, so a torch can delay a Wi-Fi reset right after it. Skipped when a reset or hold delivery is using the phone.
-Tested 2026-12-25 (iPhone 12): the phone asked 22 s after the start, and the torch lit.
+
+**Run `Invoke-PhoneTorch` once after setting it up, and unlock the phone if it asks.** On the first run after the shortcut got its new
+address and the torch steps, iOS wanted Face ID; the next run lit the torch on the locked phone without it. Probably a
+one-time permission for the new address or for the flashlight (not confirmed which), so expect it again after changing either.
+If it asks every time: the shortcut's details > **Privacy** > **Allow Running When Locked** (if shown), and the automation on
+**Run Immediately**.
+
+Tested 2026-12-25 (iPhone 12, iOS 26): the phone asked the PC 22 s after the start on the first run, 2 s on the second.
