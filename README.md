@@ -258,6 +258,7 @@ and tap **Add Shortcut**. Or build it by hand, as a new shortcut named `Save Hot
 5. **Get Text from Input**: that *File*.
 6. **Get Contents of URL**: `http://hotspotholder-pc.local:18770/saved/` followed directly by the *Text* of
    step 5. This tells the PC what was saved; without it the PC falls back to iCloud every time.
+   The file is read back (steps 4 and 5) because the *Text* of step 2 would only prove the download, not the save.
 
 **Automation** > **Bluetooth** > this PC > **Is Disconnected** only > **Run Immediately** > run
 `Save Hotspot Hold`. Each further PC needs its own pairing and automation, not another shortcut. Without

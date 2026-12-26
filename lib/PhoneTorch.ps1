@@ -29,7 +29,10 @@ function Invoke-PhoneTorch {
         [int] $HoldPort = 18770,
         [switch] $NoBluetooth
     )
-    $getHold = { try { $v = ([IO.File]::ReadAllText($HoldFile)).Trim(); if ($v -match '^(0|\d{12})$') { $v } else { '' } } catch { '' } }
+    $getHold = {
+        try { $v = [IO.File]::ReadAllText($HoldFile).Trim() } catch { $v = '' }
+        if ($v -match '^(0|\d{12})$') { $v } else { '' }
+    }
     $lock = $null; $ask = $null; $hold = $null; $names = $null; $bt = $null
     try {
         if (-not $NoBluetooth) {
@@ -45,7 +48,7 @@ function Invoke-PhoneTorch {
             $hold = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $HoldPort)
             try { $hold.Start() } catch { $hold = $null }
         }
-        $names = Open-LocalNames -Names (@($script:ToggleHostNames) + @(if ($hold) { 'hotspotholder-pc.local' }))
+        $names = Open-LocalNames -Names (@($script:ToggleHostNames) + @(if ($hold) { $script:HoldHostName }))
         if (-not $NoBluetooth) { $bt = Start-BluetoothRestart }
         $start = [DateTime]::UtcNow
         $told = $null; $saved = $false; $btChecked = $false

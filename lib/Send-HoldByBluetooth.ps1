@@ -19,8 +19,8 @@
   with 'iPhone' in its name. Windows has no device type for a paired iPhone.
 
   Exit codes: 0 saved on the phone, 1 error, 2 no iPhone connected by Bluetooth and none could be, 3 the phone
-  did not ask (or a Wi-Fi reset is running), 4 it asked, but reported no saved value or another one. The reason
-  is on stderr.
+  did not ask (or a Wi-Fi reset or the torch is using it), 4 it asked, but reported no saved value or
+  another one. The reason is on stderr.
 #>
 param(
     [Parameter(Mandatory)][ValidatePattern('^(0|\d{12})$')][string] $Value,
@@ -35,7 +35,6 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LocalNames.ps1')
 . (Join-Path $PSScriptRoot 'PhoneBluetooth.ps1')
-$HoldName = 'hotspotholder-pc.local'
 
 function Stop-With {
     param([int] $Code, [string] $Why)
@@ -59,7 +58,7 @@ function Invoke-Requests {
 if (-not $NoBluetooth) {
     # Kept until this process ends. 3 = Set-HotspotHold.ps1 tries again in 2 minutes.
     $btLock = Enter-PhoneBluetooth -WaitSec 60
-    if (-not $btLock) { Stop-With 3 "a Wi-Fi reset is using the iPhone's Bluetooth connection" }
+    if (-not $btLock) { Stop-With 3 "a Wi-Fi reset or the torch is using the iPhone's Bluetooth connection" }
     # Also when Windows lists it as connected: that connection may be one of these short ones, about to end.
     $why = Connect-Iphone
     if ($why -and -not (Test-IphoneOnBluetooth)) {
@@ -74,10 +73,10 @@ $hold = $null; $reset = $null; $names = $null; $bt = $null
 try {
     $hold = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $Port)
     $hold.Start()
-    # In use = a Wi-Fi reset is running; that script then answers for itself.
+    # In use = a Wi-Fi reset or the torch is running; that script then answers for itself.
     $reset = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $ResetPort)
     try { $reset.Start() } catch { $reset = $null; $x.ResetAsked = $true }
-    $names = Open-LocalNames -Names $(if ($reset) { @($HoldName) + $script:ToggleHostNames } else { , $HoldName })
+    $names = Open-LocalNames -Names $(if ($reset) { @($script:HoldHostName) + $script:ToggleHostNames } else { $script:HoldHostName })
     if (-not $NoBluetooth) { $bt = Start-BluetoothRestart }
     $btChecked = $false
     $start = [datetime]::UtcNow
@@ -110,7 +109,7 @@ try {
     if ($null -ne $x.Saved) { Stop-With 4 "the phone saved '$($x.Saved)', not $Value" }
     if ($x.Asked) { Stop-With 4 'the phone asked, but did not report a saved hold' }
     # iOS does not start the automation again for 120 s after a run that did not finish.
-    Stop-With 3 "the phone did not ask within $AskSeconds s$(if ($names.Answered[$HoldName]) { ' (it did look the name up)' })"
+    Stop-With 3 "the phone did not ask within $AskSeconds s$(if (Test-LocalNameAnswered $names $script:HoldHostName) { ' (it did look the name up)' })"
 } catch {
     Stop-With 1 $_.Exception.Message
 } finally {

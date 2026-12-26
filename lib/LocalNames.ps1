@@ -1,6 +1,6 @@
 # Answer to extra .local names (mDNS) for a short while, so an iPhone shortcut can use one fixed name for
-# whichever PC is asking something of it. Dot-sourced by Send-HoldByBluetooth.ps1 and
-# PhoneWifiReset.ps1; PowerShell 7.
+# whichever PC is asking something of it. Dot-sourced by Send-HoldByBluetooth.ps1, PhoneWifiReset.ps1 and
+# PhoneTorch.ps1; PowerShell 7.
 #
 #   $n = Open-LocalNames -Names 'hotspotholder-pc.local'
 #   while (...) { Invoke-LocalNameReplies $n }
@@ -11,6 +11,9 @@
 # Windows answers for the PC's own name on the same port (5353, shared). Each answer goes out twice:
 # straight to the asker (all that reaches a phone during the EDNA fault, where broadcasts to it are lost), and to
 # the mDNS group (what an asker that did not ask for a direct answer accepts).
+
+# What the shortcut 'Save Hotspot Hold' asks (port 18770).
+$script:HoldHostName = 'hotspotholder-pc.local'
 
 # What the shortcut 'Toggle Wifi, Flash' asks (port 18769). The second is its name until 2026-12-25: still
 # answered, so a phone whose shortcut has the old address keeps working.

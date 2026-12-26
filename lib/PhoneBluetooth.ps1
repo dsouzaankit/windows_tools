@@ -1,7 +1,7 @@
 # The iPhone's Bluetooth connection to this PC: is it paired / connected, connect it, switch this PC's Bluetooth
-# off and on. Dot-sourced by Set-HotspotHold.ps1, Send-HoldByBluetooth.ps1 and PhoneWifiReset.ps1. Looking takes
-# 2 to 3 s. The phone is found by name: -PhoneName, default $env:WINDOWS_TOOLS_PHONE_NAME; empty = any device
-# with 'iPhone' in its name.
+# off and on. Dot-sourced by Set-HotspotHold.ps1, Send-HoldByBluetooth.ps1, PhoneWifiReset.ps1 and PhoneTorch.ps1.
+# Looking takes 2 to 3 s. The phone is found by name: -PhoneName, default $env:WINDOWS_TOOLS_PHONE_NAME; empty = any
+# device with 'iPhone' in its name.
 
 # Straight and curly apostrophes count as the same.
 function Test-PhoneName {
@@ -60,7 +60,7 @@ function Start-WindowsPowerShellScript {
 
 # Connect to the paired iPhone from this PC (Connect-PhoneBluetooth.ps1). Returns '' when connected, else why
 # not. The iPhone ends the connection after about 6 s, which can start its Bluetooth automation: connect only
-# right before a delivery or a Wi-Fi reset. The result is left in %TEMP%\windows-tools-phone-bluetooth.json
+# right before a delivery, a Wi-Fi reset or the torch. The result is left in %TEMP%\windows-tools-phone-bluetooth.json
 # { ok, why }, its time = when (quest_tools' control page shows it).
 function Connect-Iphone {
     param([int] $TimeoutSec = 20, [string] $PhoneName = $env:WINDOWS_TOOLS_PHONE_NAME)
@@ -84,7 +84,7 @@ function Connect-IphoneOnce {
     return 'the connection could not be started'
 }
 
-# One user of the iPhone's Bluetooth at a time (hotspot hold delivery, Wi-Fi reset): a second one switching
+# One user of the iPhone's Bluetooth at a time (hotspot hold delivery, Wi-Fi reset, torch): a second one switching
 # Bluetooth off cuts the first one's connection. Wait up to -WaitSec for the turn; -OnWait runs once if it is not
 # free. Returns the lock for Exit-PhoneBluetooth, $null = still in use.
 function Enter-PhoneBluetooth {

@@ -120,7 +120,7 @@ function Invoke-PhoneWifiReset {
     $wait = @{ Waited = $false }
     $lock = Enter-PhoneBluetooth -WaitSec 180 -OnWait {
         $wait.Waited = $true
-        & $Log "another script is using the iPhone's Bluetooth connection (hotspot hold or Wi-Fi reset) - waiting for it."
+        & $Log "another script is using the iPhone's Bluetooth connection (hotspot hold, Wi-Fi reset or torch) - waiting for it."
     }
     if (-not $lock) {
         & $Log "another script still uses the iPhone's Bluetooth connection after 3 minutes - not started. Try again, or turn the phone's Wi-Fi off and on by hand."
@@ -164,7 +164,7 @@ function Invoke-PhoneWifiResetTurn {
     $all = @(@($Name.ToLowerInvariant()) + $script:ToggleHostNames | Select-Object -Unique)
     try { $names = Open-LocalNames -Names $all -Peer $PhoneHost } catch { & $Log "cannot answer to $Name ($($_.Exception.Message))." }
     try {
-        & $Log "switching this PC's Bluetooth off and on, so '$phone' runs its Toggle Wifi, Flash shortcut."
+        & $Log "switching this PC's Bluetooth off and on, so '$phone' runs its 'Toggle Wifi, Flash' shortcut."
         $bt = Start-BluetoothRestart
         $start = [DateTime]::UtcNow
         $asked = $null
@@ -185,7 +185,7 @@ function Invoke-PhoneWifiResetTurn {
             }
             if ($null -eq $asked) {
                 if (($now - $start).TotalSeconds -ge $AskTimeoutSec) {
-                    & $Log "the phone did not ask within $AskTimeoutSec s. Check its Bluetooth automation, and that Toggle Wifi, Flash asks http://$($Name):$($Port)/wifi-reset$(if (Test-LocalNameAnswered $names $all) { ' (it did look that name up)' }). iOS also skips the automation for 2 minutes after a run that failed: try again then, or turn the phone's Wi-Fi off and on by hand."
+                    & $Log "the phone did not ask within $AskTimeoutSec s. Check its Bluetooth automation, and that 'Toggle Wifi, Flash' asks http://$($Name):$($Port)/wifi-reset$(if (Test-LocalNameAnswered $names $all) { ' (it did look that name up)' }). iOS also skips the automation for 2 minutes after a run that failed: try again then, or turn the phone's Wi-Fi off and on by hand."
                     return $false
                 }
             } elseif (($now - $asked).TotalSeconds -ge 8) {
