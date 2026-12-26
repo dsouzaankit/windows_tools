@@ -1,6 +1,6 @@
 #Requires -Version 5.1
-# The lock screen's wallpaper by hand: plain white (a lamp for a dark room) if it is yours, back to yours if it
-# is white. quest_tools' Set-QuestLockPicture.ps1 does the work and keeps yours meanwhile, so this and a Quest
+# The lock screen's wallpaper by hand: white with black shapes (a lamp for a dark room) if it is yours, back to
+# yours if it is white. quest_tools' Set-QuestLockPicture.ps1 does the work and keeps yours meanwhile, so this and a Quest
 # session never save the white one as yours. One click: Toggle-LockScreenWallpaper.cmd, or right-click this
 # file > Run with PowerShell (a plain double-click on a .ps1 usually opens an editor).
 # -Status: show which one is set, change nothing. -NoWait: no Enter prompt.
