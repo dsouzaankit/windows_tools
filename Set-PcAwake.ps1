@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Keep this laptop awake (lid closed or idle, on battery or plugged in) while a holder process runs.
+  Keep this PC awake (lid closed or idle, on battery or plugged in) while a holder process runs.
 
 .DESCRIPTION
   Shared by the playlist workflows and the Loop Segments PC companion (Invoke-SessionHolds.ps1):
@@ -11,7 +11,7 @@
     -Release -HolderPid <pid>  drops that holder; when none is left the saved values go back at once.
   A hidden watcher process (-Watch, started by the hold) checks the holders every few seconds, so a
   holder that crashed or had its window closed is dropped too. If the PC restarts during a hold, a
-  RunOnce entry puts the values back at the next sign-in (from %TEMP%, so it needs no P: drive).
+  RunOnce entry puts the values back at the next sign-in (from %TEMP%, so it does not need the drive this script is on).
 
   The plan settings are changed, rather than only asking Windows to stay awake, because such a request
   does not block lid close, and on battery Modern Standby PCs drop it soon after the sleep timeout.
@@ -73,7 +73,10 @@ if ($Toggle) { $HolderPid = $ManualPid }
 $Settings = @(
     @{ key = 'lid'; sub = '4f971e89-eebd-4455-a8de-9e59040e7347'; id = '5ca83367-6e45-459f-a27b-476b1d01c936' }
     @{ key = 'idle'; sub = '238c9fa8-0aad-41ed-83f4-97be242c8f20'; id = '29f6c1db-86da-48c5-9fdb-f2b67b1f44da' }
-)
+) | Where-Object {
+    # A PC without a lid can lack the lid setting: only the sleep time then.
+    $_.key -ne 'lid' -or (Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\$($_.sub)\$($_.id)")
+}
 
 function Invoke-PowerCfg {
     $out = & $PowerCfg @args
@@ -268,9 +271,9 @@ if ($Hold -or $Release -or $Toggle -or $Restore) {
 $st = Read-State
 $live = @($st.holders | Where-Object { Test-HolderAlive $_ })
 $now = Get-PlanValues (Get-ActiveScheme)
-$lid = @('Do nothing', 'Sleep', 'Hibernate', 'Shut down')
+$lid = { param($v) if ($null -eq $v) { 'not on this PC' } else { @('Do nothing', 'Sleep', 'Hibernate', 'Shut down')[$v] } }
 $idle = { param($s) if ($s) { "$([math]::Round($s / 60, 1)) min" } else { 'Never' } }
-Write-Host "Lid close:   plugged in $($lid[$now.lidAC]), battery $($lid[$now.lidDC])"
+Write-Host "Lid close:   plugged in $(& $lid $now.lidAC), battery $(& $lid $now.lidDC)"
 Write-Host "Sleep after: plugged in $(& $idle $now.idleAC), battery $(& $idle $now.idleDC)"
 Write-Host "Holders:     $(if ($live) { Format-Holders $live } else { 'none' })"
-if ($st.saved) { Write-Host "To put back: lid $($lid[$st.saved.lidAC]) / $($lid[$st.saved.lidDC]), sleep after $(& $idle $st.saved.idleAC) / $(& $idle $st.saved.idleDC) (plugged in / battery)" }
+if ($st.saved) { Write-Host "To put back: lid $(& $lid $st.saved.lidAC) / $(& $lid $st.saved.lidDC), sleep after $(& $idle $st.saved.idleAC) / $(& $idle $st.saved.idleDC) (plugged in / battery)" }

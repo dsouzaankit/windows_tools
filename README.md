@@ -19,6 +19,34 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `lib\PhoneWifiReset.ps1` | Has the iPhone switch its Wi-Fi off and on ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)); uses the same four files |
 | `lib\PhoneTorch.ps1` | Lights the iPhone's torch for a minute ([iPhone torch](#iphone-torch)); uses the same four files |
 
+## Set up on a PC
+
+Nothing in this repo is tied to one PC, user name or drive letter. Scripts find each other from their own folder, and
+state and logs are in `%TEMP%`. Windows 10 (1809 or later) or 11. Each part works without the others; what a PC lacks
+(webcam, IR camera, lid, Bluetooth, iCloud) is reported or skipped.
+
+| For | Once per PC |
+|---|---|
+| RGB webcam | `.\Set-RgbWebcam.ps1 -Status` must show the Windows Hello camera as `IR`; if not, set `WINDOWS_TOOLS_IR_PATTERN` (below). Then `-Register` |
+| PC awake | Nothing |
+| iPhone hotspot hold | iCloud for Windows with iCloud Drive on, and the Bluetooth row |
+| Everything over Bluetooth (hold, Wi-Fi reset, torch) | PowerShell 7 in `%ProgramFiles%\PowerShell\7` and allowed through the firewall (below); the iPhone paired (Phone Link); on the iPhone, a Bluetooth automation for this PC for each shortcut |
+
+If Windows has not already asked about PowerShell 7 and the firewall, allow it in a PowerShell 7 run as administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName 'PowerShell 7' -Direction Inbound -Action Allow -Profile Private,Public -Program "$env:ProgramFiles\PowerShell\7\pwsh.exe"
+```
+
+Optional user environment variables, for a PC or phone that differs (programs already running see them after a restart):
+
+| Variable | Default |
+|---|---|
+| `WINDOWS_TOOLS_REPO` | Read by the projects: this folder, when it is not next to them |
+| `WINDOWS_TOOLS_IR_PATTERN` | Regex for the IR camera's name: `\bIR\b\|Infrared`. Run `-Register` again after changing it |
+| `WINDOWS_TOOLS_PHONE_NAME` | Any paired device with *iPhone* in its name |
+| `WINDOWS_TOOLS_HOTSPOT_HOLD_FILE` | `%USERPROFILE%\iCloudDrive\iCloud~is~workflow~my~workflows\hotspot_hold.txt` |
+
 ## Use from a project
 
 Clone this repo next to the projects (`<scripts root>\windows_tools`), or point
@@ -294,7 +322,8 @@ Moved here from ios_3d_loop_segments, which keeps only the Quest side.
 
 ```powershell
 . <windows_tools>\lib\PhoneWifiReset.ps1    # PowerShell 7
-Invoke-PhoneWifiReset -PhoneHost 192.168.10.39 -TestBack { Test-Connection 192.168.10.39 -Count 1 -Quiet }
+$phone = '<the phone''s IP address>'
+Invoke-PhoneWifiReset -PhoneHost $phone -TestBack { Test-Connection $phone -Count 1 -Quiet }
 ```
 
 1. Connects to the paired iPhone, then switches this PC's Bluetooth off for 6 s and on again (other Bluetooth

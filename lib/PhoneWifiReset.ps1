@@ -2,7 +2,7 @@
 # (seen on the EDNA router). Dot-sourced; PowerShell 7. README.md, "iPhone Wi-Fi reset".
 #
 #   . <windows_tools>\lib\PhoneWifiReset.ps1
-#   $ok = Invoke-PhoneWifiReset -PhoneHost 192.168.10.39 -TestBack { <$true when the phone is reachable again> }
+#   $ok = Invoke-PhoneWifiReset -PhoneHost <the phone's IP address> -TestBack { <$true when the phone is reachable again> }
 #
 # The PC cannot switch an iPhone's Wi-Fi. It switches its own Bluetooth off and on (Restart-PcBluetooth.ps1);
 # the iPhone's automation for that disconnect runs the shortcut 'Toggle Wifi, Flash', which first asks this PC

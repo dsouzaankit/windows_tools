@@ -5,16 +5,15 @@
   webcam on its own and face unlock keeps working in low light.
 
 .DESCRIPTION
-  This laptop's camera module shows up as two Camera-class devices on one USB
-  composite device (VID_3277&PID_0060):
-    MI_00  "USB2.0 FHD UVC WebCam"  - RGB
-    MI_02  "USB2.0 IR UVC WebCam"   - IR (Windows Hello)
+  A laptop with Windows Hello face unlock usually shows two camera devices, for example:
+    "USB2.0 FHD UVC WebCam"  - RGB
+    "USB2.0 IR UVC WebCam"   - IR (Windows Hello)
   With the RGB side enabled, Hello can stall or fail in the dark. Disabling it
   through PnP leaves the IR camera alone.
 
-  RGB cameras are found as Camera/Image devices whose name does not match
-  -IrPattern. The script refuses to disable if it can't also see an IR camera,
-  so it never leaves the PC with no Hello camera at all.
+  RGB cameras are all cameras whose name does not match -IrPattern (scanners, which share
+  the Image device class with older webcams, are not touched). The script refuses to disable if it
+  can't also see an IR camera, so it never leaves the PC with no Hello camera at all.
 
   Changing device state needs admin. Two ways to get it:
     * -Register once (one UAC prompt): adds two Task Scheduler tasks,
@@ -91,7 +90,9 @@
   Do not print the camera table.
 
 .PARAMETER IrPattern
-  Regex that marks a camera as IR. Default: '\bIR\b|Infrared'.
+  Regex that marks a camera as IR. Default: $env:WINDOWS_TOOLS_IR_PATTERN, else '\bIR\b|Infrared'.
+  For a PC whose IR camera has another name (-Status lists them). The tasks keep the pattern they were
+  registered with: set the variable first, then run -Register.
 
 .EXAMPLE
   .\Set-RgbWebcam.ps1 -Register  # once: lets the companion toggle without UAC
@@ -127,7 +128,7 @@ param(
     [Parameter(ParameterSetName = 'Hold')]
     [Parameter(ParameterSetName = 'Release')][switch]$PassThru,
     [switch]$Quiet,
-    [string]$IrPattern = '\bIR\b|Infrared'
+    [string]$IrPattern = $env:WINDOWS_TOOLS_IR_PATTERN
 )
 
 $ErrorActionPreference = 'Stop'
@@ -141,8 +142,10 @@ $HoldMutexName = 'Local\WindowsToolsRgbWebcamHolds'
 # Added to messages that leave the RGB webcam off, so whoever reads the line knows how to get it back.
 $OnHint = "Turn it on now: double-click $(Join-Path $PSScriptRoot 'Toggle-RgbWebcam.cmd')"
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
+$DefaultIrPattern = '\bIR\b|Infrared'
+if (-not $IrPattern) { $IrPattern = $DefaultIrPattern }
 # Passed on to the elevated run and the waiter.
-$IrArgs = @(if ($PSBoundParameters.ContainsKey('IrPattern')) { '-IrPattern', "`"$IrPattern`"" })
+$IrArgs = @(if ($IrPattern -ne $DefaultIrPattern) { '-IrPattern', "`"$IrPattern`"" })
 
 # ---- Hold state: who wants the RGB webcam off, and whether a hold turned it off ----
 function Read-HoldState {
@@ -187,7 +190,7 @@ function Get-Cameras {
     $devs = $null
     try { $devs = Get-PnpDevice -Class Camera, Image -ErrorAction SilentlyContinue } catch {}
     $devs |
-        Where-Object { $_.Present } |
+        Where-Object { $_.Present -and ($_.Class -eq 'Camera' -or $_.Service -eq 'usbvideo') } |
         ForEach-Object {
             [pscustomobject]@{
                 Kind         = if ($_.FriendlyName -match $IrPattern) { 'IR' } else { 'RGB' }
@@ -215,7 +218,11 @@ function Test-IsAdmin {
 function Invoke-SelfElevated {
     param([string[]] $ExtraArgs)
     $exe = (Get-Process -Id $PID).Path
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"") + $ExtraArgs + $IrArgs
+    # An elevated process usually does not see mapped network drives: give it the \\server\share path.
+    $script = $PSCommandPath
+    $drive = Get-PSDrive -Name $script.Substring(0, 1) -PSProvider FileSystem -ErrorAction SilentlyContinue
+    if ($script[1] -eq ':' -and $drive -and $drive.DisplayRoot -like '\\*') { $script = $drive.DisplayRoot.TrimEnd('\') + $script.Substring(2) }
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"") + $ExtraArgs + $IrArgs
     Write-Host 'Asking for admin rights (UAC)...'
     $p = Start-Process -FilePath $exe -ArgumentList $argList -Verb RunAs -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Elevated run failed (exit $($p.ExitCode))." }
@@ -229,7 +236,7 @@ function Get-CoreCommand {
     $core = @"
 `$ErrorActionPreference = 'Stop'
 `$ir = '$pat'
-`$c = @(Get-PnpDevice -Class Camera, Image -ErrorAction SilentlyContinue | Where-Object { `$_.Present })
+`$c = @(Get-PnpDevice -Class Camera, Image -ErrorAction SilentlyContinue | Where-Object { `$_.Present -and (`$_.Class -eq 'Camera' -or `$_.Service -eq 'usbvideo') })
 `$rgb = @(`$c | Where-Object { `$_.FriendlyName -notmatch `$ir })
 if (-not `$rgb) { return }
 "@
