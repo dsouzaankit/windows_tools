@@ -6,17 +6,7 @@
 # -Status: show which one is set, change nothing. -NoWait: no Enter prompt.
 param([switch] $Status, [switch] $NoWait)
 
-# Same search order as quest_tools' other callers (its README, "Finding this repo").
-function Find-LockPictureTool {
-    $dirs = @($env:QUEST_TOOLS_REPO)
-    if ($env:ALL_SCRIPTS_ROOT) { $dirs += Join-Path $env:ALL_SCRIPTS_ROOT 'quest_tools' }
-    for ($d = Split-Path $PSScriptRoot -Parent; $d; $d = Split-Path $d -Parent) { $dirs += Join-Path $d 'quest_tools' }
-    foreach ($dir in $dirs) {
-        if (-not $dir) { continue }
-        $tool = Join-Path $dir 'Set-QuestLockPicture.ps1'
-        if (Test-Path -LiteralPath $tool) { return $tool }
-    }
-}
+. (Join-Path $PSScriptRoot 'lib\QuestToolsPath.ps1')
 
 # Set-QuestLockPicture.ps1 keeps this file exactly while the white one is set.
 $saved = Join-Path $env:TEMP 'quest-room-light\lock-before.json'
@@ -27,7 +17,7 @@ Write-Host 'Lock screen wallpaper: ' -NoNewline
 if ($Status) {
     Write-Host (Get-WallpaperName)
 } else {
-    $tool = Find-LockPictureTool
+    $tool = Find-QuestTool 'Set-QuestLockPicture.ps1'
     if (-not $tool) {
         Write-Host 'not changed - quest_tools was not found. Clone it next to windows_tools, or set QUEST_TOOLS_REPO.'
         $code = 1

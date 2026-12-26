@@ -11,11 +11,13 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged, for 90 minutes / normal |
 | `Toggle-WifiWithWired.ps1` | Right-click > Run with PowerShell: Wi-Fi may stay connected next to a wired connection (the iPhone's USB tether) / Windows' default |
 | `Toggle-LockScreenWallpaper.cmd` (`.ps1`) | Double-click: lock screen wallpaper white with black shapes / yours |
+| `DoubleCtrl-ScreenLight.cmd` (`.ps1`) | Double-click: this PC's screen as a lamp on / off, the same as double-tap Ctrl during a Quest session |
 | `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
 | `Set-PcAwake.ps1` | The sleep tool, with holds |
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
 | `Invoke-SessionHolds.ps1` | What projects call: all holds for one process, at its start and end |
 | `lib\Holders.ps1` | Shared by the three tools |
+| `lib\QuestToolsPath.ps1` | Finds quest_tools for `Toggle-LockScreenWallpaper.ps1` and `DoubleCtrl-ScreenLight.ps1` |
 | `lib\Send-HoldByBluetooth.ps1` | Has the iPhone fetch and save the hold (`Set-HotspotHold.ps1 -RefreshPhone`); uses `lib\Connect-PhoneBluetooth.ps1`, `lib\Restart-PcBluetooth.ps1`, `lib\LocalNames.ps1` and `lib\PhoneBluetooth.ps1` |
 | `lib\PhoneWifiReset.ps1` | Has the iPhone switch its Wi-Fi off and on ([iPhone Wi-Fi reset](#iphone-wi-fi-reset)); uses the same four files |
 | `lib\PhoneTorch.ps1` | Lights the iPhone's torch for a minute ([iPhone torch](#iphone-torch)); uses the same four files |
@@ -211,6 +213,23 @@ you had them. No admin rights. Needs [quest_tools](https://github.com/dsouzaanki
 - Quest sessions set the white one when they start and put yours back when the last one ends, also after a toggle
   by hand. Toggled to yours during a session, it can turn white again when the room light is used on a locked PC.
 - While white is set, your wallpaper and settings are remembered in `%TEMP%\quest-room-light\lock-before.json`.
+
+## DoubleCtrl-ScreenLight.ps1
+
+This PC's screen as a lamp for a dark room: a white page with black shapes at full brightness, on or off. It does what
+double-tap Ctrl does, but that shortcut only listens while a Quest session runs; this works any time. No key presses
+are sent. Needs [quest_tools](https://github.com/dsouzaankit/quest_tools), found as above: its
+`Set-QuestScreenLight.ps1` does the work, so either one switches off a light the other switched on.
+
+**By hand: double-click `DoubleCtrl-ScreenLight.cmd`.** Its window closes by itself, or shows why it failed.
+
+```powershell
+.\DoubleCtrl-ScreenLight.ps1              # on if off, off if on
+.\DoubleCtrl-ScreenLight.ps1 -State Off   # off (or On)
+```
+
+A click on the white page also turns it off, and so do 10 minutes. The rest:
+[quest_tools, *Room light*](https://github.com/dsouzaankit/quest_tools#room-light).
 
 ## Set-HotspotHold.ps1
 
