@@ -142,10 +142,11 @@ $HoldMutexName = 'Local\WindowsToolsRgbWebcamHolds'
 # Added to messages that leave the RGB webcam off, so whoever reads the line knows how to get it back.
 $OnHint = "Turn it on now: double-click $(Join-Path $PSScriptRoot 'Toggle-RgbWebcam.cmd')"
 if ($Hold -and -not $HolderPid) { $HolderPid = $PID }
-$DefaultIrPattern = '\bIR\b|Infrared'
-if (-not $IrPattern) { $IrPattern = $DefaultIrPattern }
+if (-not $IrPattern) { $IrPattern = '\bIR\b|Infrared' }
 # Passed on to the elevated run and the waiter.
-$IrArgs = @(if ($IrPattern -ne $DefaultIrPattern) { '-IrPattern', "`"$IrPattern`"" })
+$IrArgs = '-IrPattern', "`"$IrPattern`""
+# Where-Object filter: a webcam that is there now. The Image class also has scanners. Also put into the tasks' command.
+$IsCamera = { $_.Present -and ($_.Class -eq 'Camera' -or $_.Service -eq 'usbvideo') }
 
 # ---- Hold state: who wants the RGB webcam off, and whether a hold turned it off ----
 function Read-HoldState {
@@ -190,7 +191,7 @@ function Get-Cameras {
     $devs = $null
     try { $devs = Get-PnpDevice -Class Camera, Image -ErrorAction SilentlyContinue } catch {}
     $devs |
-        Where-Object { $_.Present -and ($_.Class -eq 'Camera' -or $_.Service -eq 'usbvideo') } |
+        Where-Object $IsCamera |
         ForEach-Object {
             [pscustomobject]@{
                 Kind         = if ($_.FriendlyName -match $IrPattern) { 'IR' } else { 'RGB' }
@@ -236,7 +237,7 @@ function Get-CoreCommand {
     $core = @"
 `$ErrorActionPreference = 'Stop'
 `$ir = '$pat'
-`$c = @(Get-PnpDevice -Class Camera, Image -ErrorAction SilentlyContinue | Where-Object { `$_.Present -and (`$_.Class -eq 'Camera' -or `$_.Service -eq 'usbvideo') })
+`$c = @(Get-PnpDevice -Class Camera, Image -ErrorAction SilentlyContinue | Where-Object {$IsCamera})
 `$rgb = @(`$c | Where-Object { `$_.FriendlyName -notmatch `$ir })
 if (-not `$rgb) { return }
 "@
