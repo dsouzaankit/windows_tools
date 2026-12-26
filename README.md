@@ -10,6 +10,7 @@ background processes and the RGB webcam tasks. A script you run yourself stays i
 | `Toggle-PcAwake.cmd` (`.ps1`) | Double-click: laptop stays awake with the lid closed or idle / normal sleep |
 | `Toggle-HotspotHold.cmd` (`.ps1`) | Double-click: iPhone leaves its hotspot on when unplugged, for 90 minutes / normal |
 | `Toggle-WifiWithWired.ps1` | Right-click > Run with PowerShell: Wi-Fi may stay connected next to a wired connection (the iPhone's USB tether) / Windows' default |
+| `Toggle-LockScreenWallpaper.cmd` (`.ps1`) | Double-click: lock screen wallpaper plain white / yours |
 | `Set-RgbWebcam.ps1` | The RGB webcam tool, with holds |
 | `Set-PcAwake.ps1` | The sleep tool, with holds |
 | `Set-HotspotHold.ps1` | Tells the iPhone to leave Personal Hotspot on when unplugged, with holds |
@@ -192,6 +193,23 @@ the hotspot is still on. This script switches that off through the Windows polic
 - It does not turn Wi-Fi on or join a network, and it does not change which connection carries the traffic.
 - To check for a drop by Windows: Event Viewer > Applications and Services Logs > Microsoft > Windows >
   WLAN-AutoConfig, event 8003, "policy disabling auto connect on this interface".
+
+## Toggle-LockScreenWallpaper.ps1
+
+Switches the lock screen's wallpaper between plain white (a lamp for a dark room) and your own, Windows Spotlight
+included. No admin rights. Needs [quest_tools](https://github.com/dsouzaankit/quest_tools), next to this repo or at
+`$env:QUEST_TOOLS_REPO`: its `Set-QuestLockPicture.ps1` does the work.
+
+**By hand: double-click `Toggle-LockScreenWallpaper.cmd`.** It shows the result and waits for Enter.
+
+```powershell
+.\Toggle-LockScreenWallpaper.ps1           # white if yours, yours if white
+.\Toggle-LockScreenWallpaper.ps1 -Status   # show which one is set, change nothing
+```
+
+- Quest sessions set the white one when they start and put yours back when the last one ends, also after a toggle
+  by hand. Toggled to yours during a session, it can turn white again when the room light is used on a locked PC.
+- While white is set, yours is remembered in `%TEMP%\quest-room-light\lock-before.json`.
 
 ## Set-HotspotHold.ps1
 
